@@ -29,6 +29,10 @@ pub struct TerminalLaunchDraft {
 pub struct Settings {
     pub agent_presentation: super::agent_gui::Presentation,
     pub font_size: f32,
+    /// Installed font for interface text. `None` uses the bundled Pretendard.
+    pub interface_font: Option<kiln_common::font_catalog::FontChoice>,
+    /// Installed font for terminals, editors and code. `None` uses the bundled JetBrains Mono.
+    pub terminal_font: Option<kiln_common::font_catalog::FontChoice>,
     pub ui_scale: f32,
     pub option_as_meta: bool,
     pub terminal_completion_preview: bool,
@@ -50,11 +54,19 @@ pub struct Settings {
     pub sidebar_width: f32,
 }
 
+impl Settings {
+    pub fn font_selection(&self) -> kiln_common::fonts::Selection {
+        kiln_common::fonts::Selection { interface: self.interface_font.clone(), terminal: self.terminal_font.clone() }
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Settings {
             agent_presentation: Default::default(),
             font_size: 13.5,
+            interface_font: None,
+            terminal_font: None,
             ui_scale: 1.0,
             option_as_meta: true,
             terminal_completion_preview: true,

@@ -239,6 +239,8 @@ pub enum Action {
     KillSession(SessionId),
     OpenSettings,
     SetLanguage(kiln_common::i18n::Language),
+    /// Reinstall fonts after the interface or terminal font setting changed.
+    ApplyFonts,
     OpenTerminalSettings,
     ShowAgentRequest(usize),
     CopyAgentRequest(usize),
@@ -408,15 +410,28 @@ struct PreparingAgent {
 }
 
 impl KilnApp {
+    /// Installs fonts for the current language and selection and drops terminal glyph caches.
+    fn reinstall_fonts(&mut self, ctx: &egui::Context) {
+        kiln_common::fonts::install(ctx);
+        for pane in self.panes.values_mut() {
+            if let PaneKind::Term { view: Some(view), .. } = &mut pane.kind {
+                view.invalidate_fonts();
+            }
+        }
+        if let Some(view) = &mut self.quick.view { view.invalidate_fonts(); }
+        ctx.request_repaint();
+    }
+
     pub fn new(ctx: &egui::Context, open_path: Option<PathBuf>) -> Self {
         Self::new_paths(ctx, open_path.into_iter().collect())
     }
 
     fn new_paths(ctx: &egui::Context, open_paths: Vec<PathBuf>) -> Self {
         kiln_common::i18n::set_language(kiln_common::i18n::load_language());
-        kiln_common::fonts::install(ctx);
         let load_report = state::load_with_report();
         let persisted = load_report.state;
+        kiln_common::fonts::set_selection(persisted.settings.font_selection());
+        kiln_common::fonts::install(ctx);
         let first_run = persisted.workspaces.is_empty() && open_paths.is_empty();
         #[cfg(target_os = "macos")]
         let first_run = first_run && !macos::has_open_requests();
@@ -1878,19 +1893,17 @@ impl KilnApp {
             Action::SetLanguage(language) => {
                 match kiln_common::i18n::save_language(language) {
                     Ok(()) => {
-                        kiln_common::fonts::install(ctx);
-                        for pane in self.panes.values_mut() {
-                            if let PaneKind::Term { view: Some(view), .. } = &mut pane.kind {
-                                view.invalidate_fonts();
-                            }
-                        }
-                        if let Some(view) = &mut self.quick.view { view.invalidate_fonts(); }
+                        self.reinstall_fonts(ctx);
                         #[cfg(target_os="macos")]
                         { macos::refresh_settings_menu(); updater::refresh_menu(); }
                         ctx.request_repaint();
                     }
                     Err(error) => self.toast(kiln_common::i18n::tr("설정"), kiln_common::trf!("언어 설정을 저장하지 못했습니다: {error}"), ToastKind::Error, None),
                 }
+            }
+            Action::ApplyFonts => {
+                kiln_common::fonts::set_selection(self.settings.font_selection());
+                self.reinstall_fonts(ctx);
             }
             Action::ShowAgentRequest(index) => self.show_agent_request(index),
             Action::CopyAgentRequest(index) => self.copy_agent_request(index,ctx),
