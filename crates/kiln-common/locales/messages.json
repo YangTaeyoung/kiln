@@ -15033,5 +15033,60 @@
     "en": "Switching to GUI after the current work finishes. Select TUI to cancel.",
     "ja": "現在の作業が終わると GUI に切り替えます。TUI で取り消せます。",
     "zh-CN": "当前工作结束后切换到 GUI。选择 TUI 可取消。"
+  },
+  "인터페이스 글꼴": {
+    "en": "Interface Font",
+    "ja": "インターフェイスのフォント",
+    "zh-CN": "界面字体"
+  },
+  "메뉴, 버튼, 목록과 대화에 쓰입니다": {
+    "en": "Used for menus, buttons, lists and conversations",
+    "ja": "メニュー、ボタン、リストと会話に使われます",
+    "zh-CN": "用于菜单、按钮、列表和对话"
+  },
+  "터미널 글꼴": {
+    "en": "Terminal Font",
+    "ja": "ターミナルのフォント",
+    "zh-CN": "终端字体"
+  },
+  "터미널, 에디터와 코드에 쓰입니다": {
+    "en": "Used for terminals, editors and code",
+    "ja": "ターミナル、エディタとコードに使われます",
+    "zh-CN": "用于终端、编辑器和代码"
+  },
+  "기본 ({bundled})": {
+    "en": "Default ({bundled})",
+    "ja": "デフォルト ({bundled})",
+    "zh-CN": "默认 ({bundled})"
+  },
+  "글꼴 검색": {
+    "en": "Search fonts",
+    "ja": "フォントを検索",
+    "zh-CN": "搜索字体"
+  },
+  "고정폭 글꼴만 표시": {
+    "en": "Show only fixed-width fonts",
+    "ja": "等幅フォントのみ表示",
+    "zh-CN": "仅显示等宽字体"
+  },
+  "설치된 글꼴을 찾는 중…": {
+    "en": "Finding installed fonts…",
+    "ja": "インストール済みのフォントを検索中…",
+    "zh-CN": "正在查找已安装的字体…"
+  },
+  "일치하는 글꼴이 없습니다": {
+    "en": "No matching fonts",
+    "ja": "一致するフォントがありません",
+    "zh-CN": "没有匹配的字体"
+  },
+  "글꼴 {}개": {
+    "en": "{} fonts",
+    "ja": "{} 個のフォント",
+    "zh-CN": "{} 个字体"
+  },
+  "목록 새로 고침": {
+    "en": "Refresh List",
+    "ja": "リストを更新",
+    "zh-CN": "刷新列表"
   }
 }

@@ -3132,6 +3132,7 @@ dependencies = [
  "resvg",
  "serde",
  "serde_json",
+ "skrifa",
  "tempfile",
  "windows-sys 0.61.2",
 ]
