@@ -728,16 +728,49 @@ mod tab_tests {
     }
 }
 
+/// An agent pane's lifecycle and terminal topic. While the pane shows the native CLI,
+/// the terminal title's Running or Waiting activity replaces the journal lifecycle and
+/// its topic is returned; otherwise the journal lifecycle and no topic.
+pub(super) fn agent_terminal_status(view: &agent_gui::AgentPane, info: Option<&kiln_proto::SessionInfo>, activity: kiln_proto::AgentActivity) -> (agent_gui::Lifecycle, Option<String>) {
+    let lifecycle = view.lifecycle();
+    let info = info.filter(|info| info.exited.is_none());
+    let Some(info) = info.filter(|_| view.presentation() == agent_gui::Presentation::Terminal
+        && matches!(lifecycle, agent_gui::Lifecycle::Ready | agent_gui::Lifecycle::Running | agent_gui::Lifecycle::Waiting)) else {
+        return (lifecycle, None);
+    };
+    let lifecycle = match title_activity(&info.title, activity, None) {
+        kiln_proto::AgentActivity::Running => agent_gui::Lifecycle::Running,
+        kiln_proto::AgentActivity::Waiting => agent_gui::Lifecycle::Waiting,
+        _ => lifecycle,
+    };
+    (lifecycle, meaningful_title(&info.title, view.descriptor.tool.program(), info.cwd.as_deref()))
+}
+
 impl KilnApp {
+    fn agent_terminal(&self, pid: PaneId, view: &agent_gui::AgentPane) -> (agent_gui::Lifecycle, Option<String>) {
+        let session = self.panes.get(&pid).and_then(Pane::session);
+        let info = session.and_then(|s| self.conn.infos.get(&s));
+        let activity = session.and_then(|s| self.conn.telemetry.get(&s)).map(|t| t.activity).unwrap_or_default();
+        agent_terminal_status(view, info, activity)
+    }
+
+    pub(super) fn agent_lifecycle(&self, pid: PaneId, view: &agent_gui::AgentPane) -> agent_gui::Lifecycle {
+        self.agent_terminal(pid, view).0
+    }
+
+    pub(super) fn agent_title(&self, pid: PaneId, view: &agent_gui::AgentPane) -> String {
+        self.agent_terminal(pid, view).1.unwrap_or_else(|| view.conversation_title())
+    }
+
     pub(crate) fn card_info(&self, pid: PaneId) -> CardInfo {
         let t = self.theme;
         let Some(pane) = self.panes.get(&pid) else {
             return CardInfo { name: String::new(), detail: String::new(), right: String::new(), dot: t.text_faint, pulse: false, running: false, icon: Icon::Terminal };
         };
         if let Some(view)=self.agent_views.get(&pid) {
-            let lifecycle=view.lifecycle();
+            let lifecycle=self.agent_lifecycle(pid,view);
             let dot=match lifecycle {agent_gui::Lifecycle::Running|agent_gui::Lifecycle::Waiting=>t.orange,agent_gui::Lifecycle::Failed=>t.red,agent_gui::Lifecycle::Ready=>t.green,_=>t.text_dim};
-            return CardInfo{name:view.conversation_title(),detail:view.status().into(),right:view.descriptor.account_label.clone(),dot,pulse:view.busy(),running:lifecycle==agent_gui::Lifecycle::Running,icon:agent_icon(Some(view.descriptor.tool))};
+            return CardInfo{name:self.agent_title(pid,view),detail:lifecycle.label().into(),right:view.descriptor.account_label.clone(),dot,pulse:view.busy(),running:lifecycle==agent_gui::Lifecycle::Running,icon:agent_icon(Some(view.descriptor.tool))};
         }
         match &pane.kind {
             PaneKind::Term { session, .. } => match session.and_then(|s| self.conn.infos.get(&s)) {
@@ -823,7 +856,7 @@ impl KilnApp {
     }
 
     fn page_attention(&self, page: &Page) -> bool {
-        page.root.panes().iter().any(|p| self.agent_views.get(p).map(|v|v.lifecycle()==agent_gui::Lifecycle::Waiting).unwrap_or_else(||self.panes.get(p).and_then(|x| x.session()).and_then(|s| self.conn.infos.get(&s)).is_some_and(|i| i.attention)))
+        page.root.panes().iter().any(|p| self.agent_views.get(p).map(|v|self.agent_lifecycle(*p,v)==agent_gui::Lifecycle::Waiting).unwrap_or_else(||self.panes.get(p).and_then(|x| x.session()).and_then(|s| self.conn.infos.get(&s)).is_some_and(|i| i.attention)))
     }
 
     /// Aggregate only reported activity; a running shell is not an agent in progress.
@@ -832,7 +865,8 @@ impl KilnApp {
         let mut best: Option<(u8, Icon, Color32, &'static str, Option<kiln_accounts::Tool>)> = None;
         for id in page.root.panes() {
             if let Some(view)=self.agent_views.get(&id) {
-                let (priority,icon,color)=match view.lifecycle(){
+                let lifecycle=self.agent_lifecycle(id,view);
+                let (priority,icon,color)=match lifecycle{
                     agent_gui::Lifecycle::Failed=>(5,Icon::Warning,self.theme.red),
                     agent_gui::Lifecycle::Disconnected=>(5,Icon::Warning,self.theme.red),
                     agent_gui::Lifecycle::Waiting=>(4,Icon::Bell,self.theme.orange),
@@ -840,7 +874,7 @@ impl KilnApp {
                     agent_gui::Lifecycle::Starting=>(1,Icon::Refresh,self.theme.text_dim),
                     _=>(1,Icon::Check,self.theme.green),
                 };
-                if best.as_ref().is_none_or(|old|priority>old.0 || (priority==old.0 && id==page.focused)){best=Some((priority,icon,color,view.status(),Some(view.descriptor.tool)));}
+                if best.as_ref().is_none_or(|old|priority>old.0 || (priority==old.0 && id==page.focused)){best=Some((priority,icon,color,lifecycle.label(),Some(view.descriptor.tool)));}
                 continue;
             }
             let Some(session)=self.panes.get(&id).and_then(|pane|pane.session()) else {continue;};
@@ -1343,7 +1377,7 @@ impl KilnApp {
                 let is_focused = *pid == focused;
                 let info = self.card_info(*pid);
                 let session = self.panes.get(pid).and_then(|p| p.session());
-                let attention = self.agent_views.get(pid).map(|view|view.lifecycle()==agent_gui::Lifecycle::Waiting).unwrap_or_else(||session.and_then(|s| self.conn.infos.get(&s)).is_some_and(|i| i.attention));
+                let attention = self.agent_views.get(pid).map(|view|self.agent_lifecycle(*pid,view)==agent_gui::Lifecycle::Waiting).unwrap_or_else(||session.and_then(|s| self.conn.infos.get(&s)).is_some_and(|i| i.attention));
                 let cwd = session.and_then(|s| self.conn.infos.get(&s)).and_then(|i| i.cwd.clone());
                 ui.painter().rect_filled(*rect, CornerRadius::ZERO, t.bg);
                 let header = egui::Rect::from_min_size(rect.min, vec2(rect.width(), HEADER_H));
@@ -2074,6 +2108,55 @@ pub(super) fn index_after_move(index: usize, from: usize, to: usize) -> usize {
     else if from < index && index <= to { index - 1 }
     else if to <= index && index < from { index + 1 }
     else { index }
+}
+
+#[cfg(test)]
+mod agent_terminal_status_tests {
+    use super::*;
+    use agent_gui::{Lifecycle, Presentation};
+    use kiln_proto::{AgentActivity, SessionInfo};
+
+    fn view(presentation: Presentation, lifecycle: Lifecycle) -> agent_gui::AgentPane {
+        let mut view = agent_gui::AgentPane::fixture(agent_gui::Descriptor {
+            id: "fixture".into(), tool: kiln_accounts::Tool::Claude, cwd: "/fixture/personal".into(), account_label: "fixture".into(),
+        });
+        view.transcript.presentation = presentation;
+        view.transcript.lifecycle = lifecycle;
+        view
+    }
+
+    fn info(title: &str) -> SessionInfo {
+        SessionInfo { id: 9, title: title.into(), cwd: Some("/fixture/personal".into()), ..Default::default() }
+    }
+
+    #[test]
+    fn native_terminal_title_reports_running_waiting_and_topic() {
+        let tui = view(Presentation::Terminal, Lifecycle::Ready);
+        assert_eq!(tui.conversation_title(), "새 대화 · personal");
+        let running = agent_terminal_status(&tui, Some(&info("◑ kiln 맥 사용자 폰트 변경")), AgentActivity::Unknown);
+        assert_eq!(running, (Lifecycle::Running, Some("kiln 맥 사용자 폰트 변경".into())));
+        assert_eq!(running.0.label(), "실행 중");
+        let idle = agent_terminal_status(&tui, Some(&info("✳ kiln 맥 사용자 폰트 변경")), AgentActivity::Unknown);
+        assert_eq!(idle, (Lifecycle::Ready, Some("kiln 맥 사용자 폰트 변경".into())));
+        let waiting = agent_terminal_status(&tui, Some(&info("[ ! ] Action Required | 권한 확인")), AgentActivity::Unknown);
+        assert_eq!(waiting.0, Lifecycle::Waiting);
+        let stale = view(Presentation::Terminal, Lifecycle::Running);
+        assert_eq!(agent_terminal_status(&stale, Some(&info("✳ 완료한 작업")), AgentActivity::Unknown).0, Lifecycle::Running);
+        assert_eq!(agent_terminal_status(&tui, Some(&info("claude")), AgentActivity::Unknown), (Lifecycle::Ready, None));
+        assert_eq!(agent_terminal_status(&tui, Some(&info("/fixture/personal")), AgentActivity::Unknown).1, None);
+    }
+
+    #[test]
+    fn journal_state_is_kept_outside_a_live_native_terminal() {
+        let gui = view(Presentation::Gui, Lifecycle::Ready);
+        assert_eq!(agent_terminal_status(&gui, Some(&info("◑ 다른 작업")), AgentActivity::Unknown), (Lifecycle::Ready, None));
+        let tui = view(Presentation::Terminal, Lifecycle::Ready);
+        assert_eq!(agent_terminal_status(&tui, None, AgentActivity::Unknown), (Lifecycle::Ready, None));
+        let exited = SessionInfo { exited: Some(0), ..info("◑ 끝난 작업") };
+        assert_eq!(agent_terminal_status(&tui, Some(&exited), AgentActivity::Unknown), (Lifecycle::Ready, None));
+        let failed = view(Presentation::Terminal, Lifecycle::Failed);
+        assert_eq!(agent_terminal_status(&failed, Some(&info("◑ 작업")), AgentActivity::Unknown), (Lifecycle::Failed, None));
+    }
 }
 
 #[cfg(test)]

@@ -80,6 +80,19 @@ pub enum Lifecycle {
     Failed,
     Stopped,
 }
+impl Lifecycle {
+    pub fn label(&self) -> &'static str {
+        kiln_common::i18n::tr(match self {
+            Lifecycle::Starting => "시작하는 중…",
+            Lifecycle::Ready => "준비됨",
+            Lifecycle::Running => "실행 중",
+            Lifecycle::Waiting => "입력 필요",
+            Lifecycle::Disconnected => "연결 끊김",
+            Lifecycle::Failed => "실패",
+            Lifecycle::Stopped => "중지됨",
+        })
+    }
+}
 #[derive(Clone, Debug, Serialize, Deserialize, PartialEq, Eq)]
 pub enum Role {
     User,
