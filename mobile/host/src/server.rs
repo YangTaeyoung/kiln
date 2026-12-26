@@ -289,7 +289,7 @@ async fn route(s: Arc<Shared>, req: Request) -> api::Result<(StatusCode, Value)>
                 std::path::PathBuf::from("/opt/homebrew/bin"),
                 std::path::PathBuf::from("/usr/local/bin"),
             ]);
-            let providers=kiln_accounts::Tool::ALL.iter().map(|t|{let program=match t{kiln_accounts::Tool::Claude=>"claude",kiln_accounts::Tool::Codex=>"codex",kiln_accounts::Tool::Antigravity=>"agy"};json!({"provider":t,"available":kiln_common::paths::find_executable(program,&extra).is_some()})}).collect::<Vec<_>>();
+            let providers=kiln_accounts::Tool::NATIVE.iter().map(|t|{let program=t.program();json!({"provider":t,"available":kiln_common::paths::find_executable(program,&extra).is_some()})}).collect::<Vec<_>>();
             return Ok((
                 StatusCode::OK,
                 json!({"api_version":1,"host_version":"0.1.0","host_name":"Kiln computer","workspaces":s.runtime.workspaces.iter().map(|w|json!({"id":w.id,"name":w.name})).collect::<Vec<_>>(),"providers":providers,"capabilities":{"conversations":true,"terminals":true,"image_upload":true,"native_actions":false,"structured_grants":false},"limits":{"text_bytes":120000,"snapshot_bytes":api::SNAPSHOT_LIMIT,"recent_entries":200,"image_bytes":20971520,"mutation_retention_seconds":600,"mutation_results":1024}}),

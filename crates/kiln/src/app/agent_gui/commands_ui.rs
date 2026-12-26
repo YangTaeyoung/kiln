@@ -40,7 +40,7 @@ impl AgentPane {
         }));
         ui.add(egui::Label::new(tr("초안에 삽입한 뒤 보내기를 눌러 실행하세요.")).wrap());
         self.command_search_ui(ui);
-        if self.descriptor.tool != Tool::Antigravity {
+        if !self.descriptor.tool.speaks_acp() {
             ui.horizontal_wrapped(|ui| {
                 if !skills_only
                     && ui

@@ -9,6 +9,22 @@ use kiln_common::fonts;
 pub const TOPBAR_H: f32 = 42.0;
 const HEADER_H: f32 = 30.0;
 
+/// The agents a menu offers: the dedicated integrations, then the others found on this
+/// computer. The flag tells whether the conversation GUI can show the agent.
+fn launchable_agents(ctx: &egui::Context) -> Vec<(kiln_accounts::Tool, bool)> {
+    let others = agent_launch::installed(ctx).into_iter().map(|found| (kiln_accounts::Tool::Other(found.agent), found.gui));
+    kiln_accounts::Tool::NATIVE.into_iter().map(|tool| (tool, true)).chain(others).collect()
+}
+/// Notes the agents that open in a terminal although conversations are preferred.
+fn terminal_note(presentation: agent_gui::Presentation, gui: bool) -> &'static str {
+    if gui || presentation == agent_gui::Presentation::Terminal { "" } else { kiln_common::i18n::tr("터미널") }
+}
+/// Keeps a long agent list from pushing the rest of a menu off the window.
+fn agent_rows(ui: &mut egui::Ui, id: &str, show: impl FnOnce(&mut egui::Ui)) {
+    let height = (ui.ctx().content_rect().height() - 330.0).max(126.0);
+    egui::ScrollArea::vertical().id_salt(id).max_height(height).auto_shrink([false, true]).show(ui, show);
+}
+
 fn split_choices(ui: &mut egui::Ui, pane: PaneId, dir: layout::Dir, actions: &mut Vec<Action>, presentation: &mut agent_gui::Presentation) {
     ui.set_min_width(152.0);
     if widgets::button_with(ui, Some(Icon::Terminal), kiln_common::i18n::tr("터미널"), ButtonKind::Ghost, true).clicked() {
@@ -17,12 +33,13 @@ fn split_choices(ui: &mut egui::Ui, pane: PaneId, dir: layout::Dir, actions: &mu
     }
     widgets::divider(ui);
     presentation.ui(ui);
-    for tool in kiln_accounts::Tool::ALL {
+    let agents = launchable_agents(ui.ctx());
+    agent_rows(ui, "split-agents", |ui| for (tool, _) in agents {
         if widgets::button_with(ui, Some(agent_icon(Some(tool))), tool.display_name(), ButtonKind::Ghost, true).clicked() {
             actions.push(Action::SplitAgent(pane, dir, tool));
             ui.close();
         }
-    }
+    });
 }
 
 fn new_task_popup(
@@ -104,8 +121,10 @@ fn new_task_menu(
     presentation.ui(ui);
     ui.add_space(6.);
     let mut chosen = None;
-    for tool in kiln_accounts::Tool::ALL {
-        if new_task_row(ui, agent_icon(Some(tool)), tool.display_name(), "").clicked() {
+    let agents = launchable_agents(ui.ctx());
+    let view = *presentation;
+    agent_rows(ui, "new-task-agents", |ui| for &(tool, gui) in &agents {
+        if new_task_row(ui, agent_icon(Some(tool)), tool.display_name(), terminal_note(view, gui)).clicked() {
             chosen = Some(if *presentation == agent_gui::Presentation::Gui {
                 Action::GuiAgent { tool, cwd: None }
             } else {
@@ -113,7 +132,7 @@ fn new_task_menu(
             });
             ui.close();
         }
-    }
+    });
     ui.add_space(4.);
     widgets::divider(ui);
     ui.add_space(4.);
@@ -154,12 +173,12 @@ fn new_task_menu(
     );
     egui::containers::menu::SubMenu::new().show(ui, &folder, |ui| {
         ui.set_width(248.);
-        for tool in kiln_accounts::Tool::ALL {
-            if new_task_row(ui, agent_icon(Some(tool)), tool.display_name(), "").clicked() {
+        agent_rows(ui, "folder-agents", |ui| for &(tool, gui) in &agents {
+            if new_task_row(ui, agent_icon(Some(tool)), tool.display_name(), terminal_note(view, gui)).clicked() {
                 chosen = Some(Action::OpenAgentFolder(tool));
                 ui.close();
             }
-        }
+        });
         if new_task_row(ui, Icon::Terminal, kiln_common::i18n::tr("터미널"), "").clicked() {
             chosen = Some(Action::OpenFolder);
             ui.close();
@@ -345,12 +364,7 @@ pub(super) fn paint_running(ui: &egui::Ui, center: egui::Pos2, color: Color32) {
 }
 
 pub(super) fn agent_icon(agent: Option<kiln_accounts::Tool>) -> Icon {
-    match agent {
-        Some(kiln_accounts::Tool::Claude) => Icon::Claude,
-        Some(kiln_accounts::Tool::Codex) => Icon::Codex,
-        Some(kiln_accounts::Tool::Antigravity) => Icon::Antigravity,
-        None => Icon::Terminal,
-    }
+    agent.map_or(Icon::Terminal, |tool| tool.icon())
 }
 
 pub(super) fn agent_ink(icon: Icon, theme: &Theme) -> Color32 {
@@ -358,6 +372,7 @@ pub(super) fn agent_ink(icon: Icon, theme: &Theme) -> Color32 {
         Icon::Claude => theme.orange,
         Icon::Codex => theme.blue,
         Icon::Antigravity => theme.purple,
+        Icon::Agent(_) => theme.text,
         _ => theme.text_dim,
     }
 }
@@ -463,6 +478,7 @@ pub(super) fn running_color(agent: Option<kiln_accounts::Tool>, theme: &Theme) -
         Some(kiln_accounts::Tool::Claude) => theme.orange,
         Some(kiln_accounts::Tool::Codex) => theme.blue,
         Some(kiln_accounts::Tool::Antigravity) => theme.purple,
+        Some(kiln_accounts::Tool::Other(_)) => theme.accent,
         None => theme.text_dim,
     }
 }
@@ -1524,7 +1540,7 @@ impl KilnApp {
         ui.painter().line_segment([pos2(rect.left() + 1.0, rect.bottom()), pos2(rect.right() - 1.0, rect.bottom())], Stroke::new(1.0, t.border));
 
         let show_identity = rect.width() >= 160.0;
-        let branded = matches!(info.icon, Icon::Claude | Icon::Codex | Icon::Antigravity);
+        let branded = matches!(info.icon, Icon::Claude | Icon::Codex | Icon::Antigravity | Icon::Agent(_));
         let icon_rect = egui::Rect::from_center_size(pos2(rect.left() + 30.0, cy), vec2(18.0, 18.0));
         if show_identity {
         if info.running && branded { paint_agent_progress(ui, icon_rect.center(), agent_ink(info.icon, &t)); }
@@ -1538,7 +1554,7 @@ impl KilnApp {
             icons::paint(ui.painter(), icon_rect, info.icon, if branded { agent_ink(info.icon, &t) } else if focused { t.text_dim } else { t.text_faint });
         }
         if branded {
-            let brand = match info.icon { Icon::Claude => "Claude Code", Icon::Antigravity => "Antigravity", _ => "Codex" };
+            let brand = match info.icon { Icon::Claude => "Claude Code", Icon::Antigravity => "Antigravity", Icon::Agent(agent) => agent.spec().name, _ => "Codex" };
             let label = format!("{} · {brand}{}", info.name, if info.detail.is_empty() { String::new() } else { format!(" · {}", info.detail) });
             let response = ui.interact(icon_rect.expand(3.0), ui.id().with(("agent-identity", pid)), Sense::hover());
             response.widget_info(|| egui::WidgetInfo::labeled(egui::WidgetType::Label, true, &label));
@@ -1815,7 +1831,7 @@ impl KilnApp {
         self.actions.extend(acts);
 
         if self.palette.is_open() {
-            let items = self.palette_items();
+            let items = self.palette_items(ctx);
             if let Some(a) = self.palette.ui(ctx, items) {
                 self.actions.push(a);
             }
@@ -1994,7 +2010,7 @@ impl KilnApp {
         }
     }
 
-    fn palette_items(&self) -> Vec<palette::Item<Action>> {
+    fn palette_items(&self, ctx: &egui::Context) -> Vec<palette::Item<Action>> {
         use palette::Group;
         let mut items: Vec<palette::Item<Action>> = Vec::new();
         let mut add = |group: Group, icon: Icon, label: String, hint: &str, a: Action| {
@@ -2024,7 +2040,7 @@ impl KilnApp {
                     let command=pane.session().and_then(|sid|self.conn.telemetry.get(&sid)).and_then(|telemetry|telemetry.commands.last());
                     // Agent launch commands stay open while awaiting input. Show
                     // the actual task title rather than calling that launch busy.
-                    let title=if let Some(command)=command.filter(|command|!command.command.is_empty() && (command.finished_unix.is_some() || !matches!(info.icon,Icon::Codex|Icon::Claude|Icon::Antigravity))) {
+                    let title=if let Some(command)=command.filter(|command|!command.command.is_empty() && (command.finished_unix.is_some() || !matches!(info.icon,Icon::Codex|Icon::Claude|Icon::Antigravity|Icon::Agent(_)))) {
                         format!("{} · {}",if command.finished_unix.is_some(){kiln_common::i18n::tr("최근 명령")}else{kiln_common::i18n::tr("실행 중")},command.command)
                     }else if let Some(name)=page.title.as_ref().filter(|name|*name!=&info.name) {format!("{name} · {}",info.name)}else{info.name.clone()};
                     let title=if pane.session().is_some(){kiln_common::trf!("터미널 {}.{} · {}",page_index+1,pane_index+1,title)}else{title};
@@ -2051,6 +2067,12 @@ impl KilnApp {
         add(Group::Commands, Icon::Codex, kiln_common::i18n::tr("Codex로 새 작업").into(), "", if self.settings.agent_presentation==agent_gui::Presentation::Gui{Action::GuiAgent{tool:kiln_accounts::Tool::Codex,cwd:None}}else{Action::DirectAgent{tool:kiln_accounts::Tool::Codex,cwd:None}});
         add(Group::Commands, Icon::Claude, kiln_common::i18n::tr("Claude Code로 새 작업").into(), "", if self.settings.agent_presentation==agent_gui::Presentation::Gui{Action::GuiAgent{tool:kiln_accounts::Tool::Claude,cwd:None}}else{Action::DirectAgent{tool:kiln_accounts::Tool::Claude,cwd:None}});
         add(Group::Commands, Icon::Antigravity, kiln_common::i18n::tr("Antigravity로 새 작업").into(), "", if self.settings.agent_presentation==agent_gui::Presentation::Gui{Action::GuiAgent{tool:kiln_accounts::Tool::Antigravity,cwd:None}}else{Action::DirectAgent{tool:kiln_accounts::Tool::Antigravity,cwd:None}});
+        for found in agent_launch::installed(ctx) {
+            let tool = kiln_accounts::Tool::Other(found.agent);
+            let name = tool.display_name();
+            let action = if self.settings.agent_presentation == agent_gui::Presentation::Gui { Action::GuiAgent { tool, cwd: None } } else { Action::DirectAgent { tool, cwd: None } };
+            add(Group::Commands, tool.icon(), kiln_common::trf!("{name}로 새 작업"), "", action);
+        }
         add(Group::Commands, Icon::SplitRight, kiln_common::i18n::tr("오른쪽으로 나누기").into(), "⌘D", Action::Split(layout::Dir::Horizontal));
         add(Group::Commands, Icon::SplitDown, kiln_common::i18n::tr("아래로 나누기").into(), "⇧⌘D", Action::Split(layout::Dir::Vertical));
         add(Group::Commands, Icon::History, kiln_common::i18n::tr("Git 로그 (히스토리)").into(), "⇧⌘L", Action::OpenHistory);
@@ -2213,6 +2235,36 @@ mod agent_surface_visual_tests {
             std::fs::create_dir_all(&dir).unwrap();
             image.save(dir.join(format!("{name}.png"))).unwrap();
         }
+    }
+    #[test]
+    fn menus_offer_the_other_installed_agents_and_mark_terminal_only_ones() {
+        use kiln_common::agents::Agent;
+        use egui_kittest::kittest::Queryable;
+        let installed = Agent::ALL.iter().map(|&agent| agent_launch::Installed { agent, gui: agent.spec().acp.is_some() }).collect::<Vec<_>>();
+        agent_launch::test_installed::set(installed);
+        let mut initialized = false;
+        let mut h = egui_kittest::Harness::builder().with_size(vec2(420.0, 600.0)).wgpu().build_ui_state(
+            |ui, state: &mut (agent_gui::Presentation, Option<Action>)| {
+                if !initialized { kiln_common::fonts::install(ui.ctx()); initialized = true; return; }
+                Theme::current().apply(ui.ctx());
+                let (_, action) = new_task_popup(ui, &mut state.0, "⌘T");
+                if action.is_some() { state.1 = action; }
+            },
+            (agent_gui::Presentation::Gui, None),
+        );
+        h.run();
+        h.get_by_label("새 작업").click();
+        h.run();
+        for label in ["폴더에서 열기", "새 터미널"] {
+            assert!(h.ctx.content_rect().contains_rect(h.get_by_label(label).rect()), "{label} stays on screen");
+        }
+        capture(&mut h, "menu-other-agents");
+        h.get_by_label("OpenCode").click();
+        h.run();
+        assert!(matches!(h.state().1, Some(Action::GuiAgent { tool: kiln_accounts::Tool::Other(Agent::OpenCode), .. })));
+        assert_eq!(terminal_note(agent_gui::Presentation::Gui, false), kiln_common::i18n::tr("터미널"));
+        assert_eq!(terminal_note(agent_gui::Presentation::Terminal, false), "");
+        agent_launch::test_installed::set(vec![]);
     }
     #[test]
     fn new_task_popover_preserves_direct_gui_terminal_and_folder_actions_at_narrow_widths() {

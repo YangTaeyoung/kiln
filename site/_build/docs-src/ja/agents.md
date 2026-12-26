@@ -32,6 +32,16 @@ Antigravity では、次の方法も使えます。
 
 パネル上部の右分割・下分割ボタンから、新しいパネルで開くターミナルやエージェントを選べます。分割のショートカットはターミナルを直接開きます。
 
+## その他のコーディングエージェント {#other-agents}
+
+Kiln は OpenCode, Gemini CLI, GitHub Copilot, Cursor, Qwen Code, Kimi Code, Goose, Kiro, Cline, Kilo Code, Factory Droid, Auggie, Grok Build, Qoder, Junie, Mistral Vibe, Hermes Agent, Pi, Amp、Crush、Aider、OpenHands も実行します。エージェントの CLI をインストールしてログインすると、**新しい作業**、分割メニュー、コマンドパレットに表示され、依頼フォームでは **その他のエージェント** に表示されます。
+
+- Crush、Aider、OpenHands はターミナルでのみ開き、フォームからの依頼は受け取れません。メニューには **ターミナル** と表示されます。
+- Mistral Vibe、Pi、Amp を会話 GUI で使うには、それぞれ `vibe-acp`、`pi-acp`、`amp-acp` ブリッジが必要です。ない場合はターミナルで開きます。
+- ログインが必要な場合は、ターミナルで実行するコマンドが会話に表示されます。ログインしてから会話を再起動してください。
+
+これらのエージェントは各 CLI のログインをそのまま使います。アカウントの保存と使用量、GUI とターミナル間の会話の切り替え、会話の同期、CLI の更新、モバイルアプリは Claude Code、Codex、Antigravity のみ対応します。Kiln を再起動すると、ターミナルパネルは以前の会話を再開せず、エージェントを新しく起動します。
+
 ## 会話画面またはターミナル {#conversation-gui}
 
 **新規タスク**と右/下分割メニューで、エージェントを選ぶ前に **会話 GUI** または **ターミナル**を選択します。新しいエージェントは会話 GUI が既定です。**設定 → 動作 → 新規エージェントの表示**で変更できます。通常のターミナル、SSH、既存のターミナルタスクは現在の表示を維持します。

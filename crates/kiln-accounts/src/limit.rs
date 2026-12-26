@@ -69,6 +69,7 @@ pub fn detect_limit(tool: Tool, screen_text: &str) -> Option<LimitHit> {
             Tool::Claude => claude_match(&lower),
             Tool::Codex => codex_match(&lower),
             Tool::Antigravity => antigravity_match(&lower),
+            Tool::Other(_) => false,
         };
         hit.then(|| LimitHit { reset_hint: reset_hint(&line) })
     })

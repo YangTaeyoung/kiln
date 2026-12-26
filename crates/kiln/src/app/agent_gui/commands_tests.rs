@@ -493,7 +493,7 @@ fn command_ux_completion_popup_is_narrow_and_paints_both_lines_at_the_leading_ed
 
 #[test]
 fn command_ux_mcp_enter_queries_each_provider_without_a_prompt() {
-    for tool in Tool::ALL {
+    for tool in Tool::NATIVE {
         let mut h = harness(pane(tool), 520., 760.);
         h.run();
         focus_editor(&mut h);

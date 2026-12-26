@@ -63,6 +63,7 @@ fn interactive_arguments(tool: Tool, args: &[String]) -> bool {
         return false;
     }
     match tool {
+        Tool::Other(_) => false,
         Tool::Claude => {
             !args.iter().any(|arg| {
                 matches!(arg.as_str(), "-p" | "--print")
@@ -308,7 +309,7 @@ mod tests {
                     .collect::<Vec<_>>()
             ));
         }
-        for tool in Tool::ALL {
+        for tool in Tool::NATIVE {
             assert!(interactive_arguments(tool, &[]));
         }
         assert!(interactive_arguments(

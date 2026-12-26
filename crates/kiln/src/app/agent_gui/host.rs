@@ -264,6 +264,7 @@ enum Input {
     Error(&'static str),
     WriteError,
 }
+pub(super) const OUTPUT_CLOSED: &str = "agent output closed; the conversation is disconnected";
 struct Backend {
     child: Child,
     out: crossbeam_channel::Sender<Value>,
@@ -272,7 +273,9 @@ struct Backend {
     bootstrap: Vec<handoff_processes::Process>,
 }
 impl Backend {
-    fn spawn(mut command: Process) -> Result<Self> {
+    /// `strict` ends the conversation at the first line that is not JSON. Agents without a
+    /// dedicated integration may print notices there, which are skipped instead.
+    fn spawn(mut command: Process, strict: bool) -> Result<Self> {
         command
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
@@ -311,6 +314,7 @@ impl Backend {
                                     break;
                                 }
                             }
+                            Err(_) if !strict => {}
                             Err(_) => {
                                 let _ = read_tx.send(Input::Error("agent emitted invalid JSON"));
                                 break;
@@ -789,7 +793,7 @@ pub(super) fn serve_status(id: &str) -> Result<i32> {
                     config.launch_options.metadata(),
                 )))?;
             }
-            let mut backend = Backend::spawn(command(&config, &adapter, &accounts)?)?;
+            let mut backend = Backend::spawn(command(&config, &adapter, &accounts)?, !matches!(config.descriptor.tool, Tool::Other(_)))?;
             backend.observe_bootstrap(&group);
             let mut active = None;
             backend.effects(&mut journal, adapter.start(), &mut active)?;
@@ -834,7 +838,7 @@ pub(super) fn serve_status(id: &str) -> Result<i32> {
                                 backend.begin_drain("agent output closed".into());
                                 backend.effects(&mut journal, batch, &mut active)?;
                                 anyhow::bail!(
-                                    "agent output closed; the conversation is disconnected"
+                                    OUTPUT_CLOSED
                                 );
                             }
                             Input::Error(message) => {
@@ -889,7 +893,10 @@ pub(super) fn serve_status(id: &str) -> Result<i32> {
                         }
                         if let Command::SetPresentation(target) = q.command {
                             if claim_command(&mut journal, &q)? {
-                                if target == Presentation::Terminal
+                                if target == Presentation::Terminal && matches!(config.descriptor.tool, Tool::Other(_)) {
+                                    journal.push(Event::CommandState { id: q.id, state: CommandPhase::Rejected })?;
+                                    journal.push(Event::Error("KILN_HANDOFF_UNSUPPORTED".into()))?;
+                                } else if target == Presentation::Terminal
                                     && !presentation::can_handoff(&journal.transcript, active.is_some())
                                 {
                                     journal.push(Event::Presentation { current: Presentation::Gui, return_requested: true })?;
@@ -1104,7 +1111,7 @@ mod subprocess_tests {
                 adapter.ingest(json!({"id":"initialize","result":{"protocolVersion":1,"agentCapabilities":{}}})).unwrap();
                 adapter.ingest(json!({"id":"session","result":{"sessionId":"native","models":{"currentModelId":"old","availableModels":[{"modelId":"old","name":"Old"},{"modelId":"new","name":"New"}]}}})).unwrap();
             }
-            let mut backend = Backend::spawn(Process::new("/bin/cat")).unwrap();
+            let mut backend = Backend::spawn(Process::new("/bin/cat"), true).unwrap();
             let (out, received) = crossbeam_channel::bounded(1);
             backend.out = out;
             let mut active = Some("submission".into());
@@ -1290,7 +1297,7 @@ mod subprocess_tests {
     }
     #[test]
     fn real_subprocesses_require_actual_allow_deny_questions_and_interrupt_responses() {
-        for tool in Tool::ALL {
+        for tool in Tool::NATIVE.into_iter().chain([Tool::Other(kiln_common::agents::Agent::OpenCode)]) {
             let root = tempfile::tempdir().unwrap();
             let program = script(root.path(), "provider", PROTOCOL_FIXTURE);
             let mut config = config(root.path(), program, tool);
@@ -1326,7 +1333,7 @@ mod subprocess_tests {
             let t = wait_transcript(&dir, |t| {
                 t.requests.values().any(|r| {
                     !r.questions.is_empty()
-                        || (tool == Tool::Antigravity && r.title == "allow question")
+                        || (tool.speaks_acp() && r.title == "allow question")
                 })
             });
             let request = t.requests.values().next().unwrap();
@@ -1432,7 +1439,7 @@ mod subprocess_tests {
 
     #[test]
     fn replacing_an_exited_worker_resumes_native_session_without_replaying_initial_task() {
-        for tool in Tool::ALL {
+        for tool in Tool::NATIVE {
             let root = tempfile::tempdir().unwrap();
             let program = script(root.path(), "resume-provider", PROTOCOL_FIXTURE);
             let mut config = config(root.path(), program, tool);
@@ -1658,7 +1665,7 @@ background=subprocess.Popen([sys.executable,'-c',"import subprocess,os,time; chi
     }
     #[test]
     fn disconnected_worker_restarts_with_new_generation_and_same_native_session() {
-        for tool in Tool::ALL {
+        for tool in Tool::NATIVE.into_iter().chain([Tool::Other(kiln_common::agents::Agent::OpenCode)]) {
             let root = tempfile::tempdir().unwrap();
             let program = script(root.path(), "restart-provider", PROTOCOL_FIXTURE);
             let mut config = config(root.path(), program, tool);
@@ -1833,7 +1840,7 @@ while True:
    emit({'type':'control_response','response':{'subtype':'success','request_id':v['request_id'],'response':{'models':[]}}});emit({'type':'system','subtype':'init','session_id':sid,'model':'fixture'})
    if os.environ.get('FIXTURE_EXIT_ONCE') and not resumed: sys.exit(0)
   elif sub=='interrupt': emit({'type':'assistant','message':{'id':'interrupt','content':[{'type':'text','text':'interrupted verified'}]}});finish()
- elif m=='initialize': result(v['id'],{'protocolVersion':1,'agentCapabilities':{'loadSession':True}} if p=='antigravity' else {})
+ elif m=='initialize': result(v['id'],{'protocolVersion':1,'agentCapabilities':{'loadSession':True}} if p not in ('claude','codex') else {})
  elif m=='model/list': result(v['id'],{'data':[]})
  elif m in ['thread/start','thread/resume']:
   assert not resume_file or (m=='thread/resume')==resumed
@@ -1842,6 +1849,9 @@ while True:
   if os.environ.get('FIXTURE_EXIT_ONCE') and not resumed: sys.exit(0)
  elif m in ['session/new','session/load']:
   assert not resume_file or (m=='session/load')==resumed
+  if p=='opencode':
+   assert sys.argv[1:]==['acp'];print('update available',flush=True)
+   notice('session/update',{'sessionId':'child-session','update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'child text'}}})
   if resumed:
    assert v['params']['sessionId']==sid
    notice('session/update',{'sessionId':sid,'update':{'sessionUpdate':'agent_message_chunk','content':{'type':'text','text':'old native history replay'}}})
@@ -1860,7 +1870,7 @@ while True:
   else:
    request('unknown','future/method',{});assert read()['error']['code']==-32601
    permission('question','allow question');v=read();check_permission(v,True)
-  if p!='antigravity':
+  if p in ('claude','codex'):
    answer=read()
    if p=='claude': assert answer['response']['response']['updatedInput']['answers']['Choose']=='answer'
    else: assert answer['result']['answers']['choice']['answers']==['answer']
@@ -2023,7 +2033,7 @@ pub(super) fn legacy_gui_cli_identity(root: u32, session: u64, expected: &Path, 
         let same_conversation = process.argv.windows(2).any(|args| match tool {
             Tool::Claude => matches!(args[0].as_str(),"--resume"|"--session-id") && args[1]==conversation,
             Tool::Codex => args[0]=="resume" && args[1]==conversation,
-            Tool::Antigravity => false,
+            Tool::Antigravity | Tool::Other(_) => false,
         });
         if process.parent==root && same_conversation
             && !process.argv.iter().any(|arg|matches!(arg.as_str(),"-p"|"--print")) {matches.push(process);}

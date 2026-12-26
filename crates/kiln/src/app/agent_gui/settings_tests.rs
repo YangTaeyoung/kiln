@@ -264,7 +264,7 @@ fn task6_launch_form_creates_typed_new_conversation_without_replay() {
             Tool::Codex => {
                 h.get_by_label("컨텍스트 창").click();
             }
-            Tool::Antigravity => {
+            Tool::Antigravity | Tool::Other(_) => {
                 h.get_by_label("샌드박스 요청").click();
             }
         }

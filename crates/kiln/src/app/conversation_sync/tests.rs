@@ -3733,7 +3733,7 @@ fn hub_cli_round_trip() {
                     history.extend(shell_turn(JS_CALL, JS_RESULT));
                     history.extend(shell_turn(CODEX_TWO_CALL, CODEX_TWO_RESULT));
                 }
-                Tool::Antigravity => {}
+                Tool::Antigravity | Tool::Other(_) => {}
             }
             publish(&source.path, &format::render_titled(tool, &source.id, &source.cwd, &chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true), &history, &format!("Hub fixture from {}", tool.display_name())).unwrap()).unwrap();
             publish(&tracked.join(format!("{}.json", tool.key())), &serde_json::to_vec(&source).unwrap()).unwrap();
@@ -4246,7 +4246,7 @@ fn shell_turns_reach_the_other_cli_as_native_records_without_echo() {
         extended.extend(match tool {
             Tool::Claude => shell_turn(CLAUDE_CALL, CLAUDE_RESULT),
             Tool::Codex => shell_turn(&codex_call_in(&f.source.cwd), CODEX_RESULT),
-            Tool::Antigravity => unreachable!(),
+            Tool::Antigravity | Tool::Other(_) => unreachable!(),
         });
         assert!(canonical::update(&f.source, &extended, "", "2026-10-15T00:00:00.000Z", &Default::default()).unwrap());
         set_modified(&f.source.path, SystemTime::now() - Duration::from_secs(30));

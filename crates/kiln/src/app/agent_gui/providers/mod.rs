@@ -1,7 +1,8 @@
 //! Each adapter owns native IDs and live requests; unknown requests fail closed.
 mod native;
 use native::*;
-mod antigravity;
+mod acp;
+pub(super) use acp::SIGN_IN_REQUIRED;
 mod claude;
 mod codex;
 use super::*;
@@ -114,21 +115,21 @@ fn settle_retired_config(
 pub(super) enum Adapter {
     Claude(claude::Claude),
     Codex(codex::Codex),
-    Antigravity(antigravity::Antigravity),
+    Acp(acp::Acp),
 }
 impl Adapter {
     pub fn tick(&mut self) -> Effects {
         match self {
             Self::Codex(adapter) => adapter.tick(),
             Self::Claude(adapter) => adapter.tick(),
-            Self::Antigravity(adapter) => adapter.tick(),
+            Self::Acp(adapter) => adapter.tick(),
         }
     }
     pub fn new(tool: Tool, cwd: PathBuf, resume: Option<String>) -> Self {
         match tool {
             Tool::Claude => Self::Claude(claude::Claude::new(resume)),
             Tool::Codex => Self::Codex(codex::Codex::new(cwd, resume)),
-            Tool::Antigravity => Self::Antigravity(antigravity::Antigravity::new(cwd, resume)),
+            Tool::Antigravity | Tool::Other(_) => Self::Acp(acp::Acp::new(tool, cwd, resume)),
         }
     }
     pub(super) fn fresh_claude_session(&mut self, id: String) {
@@ -143,35 +144,35 @@ impl Adapter {
         match self {
             Self::Claude(a) => a.resuming(),
             Self::Codex(a) => a.resuming(),
-            Self::Antigravity(a) => a.resuming(),
+            Self::Acp(a) => a.resuming(),
         }
     }
     pub fn arguments(&self) -> Vec<String> {
         match self {
             Self::Claude(a) => a.arguments(),
             Self::Codex(_) => vec!["--no-daemon".into(), "app-server".into()],
-            Self::Antigravity(_) => vec!["acp".into()],
+            Self::Acp(a) => a.arguments(),
         }
     }
     pub fn start(&mut self) -> Effects {
         match self {
             Self::Claude(a) => a.start(),
             Self::Codex(a) => a.start(),
-            Self::Antigravity(a) => a.start(),
+            Self::Acp(a) => a.start(),
         }
     }
     pub fn ingest(&mut self, v: Value) -> Result<Effects> {
         match self {
             Self::Claude(a) => a.ingest(v),
             Self::Codex(a) => a.ingest(v),
-            Self::Antigravity(a) => a.ingest(v),
+            Self::Acp(a) => a.ingest(v),
         }
     }
     pub fn command(&mut self, command: &Command, id: &str) -> Result<Effects> {
         match self {
             Self::Claude(a) => a.command(command, id),
             Self::Codex(a) => a.command(command, id),
-            Self::Antigravity(a) => a.command(command, id),
+            Self::Acp(a) => a.command(command, id),
         }
     }
 }
@@ -273,7 +274,7 @@ fn image_blocks(id: &str, attachments: &[Attachment], format: Tool) -> Result<Ve
     ensure!(attachments.len() <= 8, "too many image attachments");
     attachments.iter().map(|a|{
         let bytes=attachment_bytes(id,a)?;let data=base64::engine::general_purpose::STANDARD.encode(bytes);
-        Ok(match format{Tool::Claude=>json!({"type":"image","source":{"type":"base64","media_type":a.mime,"data":data}}),Tool::Codex=>json!({"type":"localImage","path":a.path}),Tool::Antigravity=>json!({"type":"image","mimeType":a.mime,"data":data})})
+        Ok(match format{Tool::Claude=>json!({"type":"image","source":{"type":"base64","media_type":a.mime,"data":data}}),Tool::Codex=>json!({"type":"localImage","path":a.path}),Tool::Antigravity|Tool::Other(_)=>json!({"type":"image","mimeType":a.mime,"data":data})})
     }).collect()
 }
 #[cfg(test)]
@@ -497,6 +498,8 @@ mod input_bounds_tests {
     }
 }
 
+#[cfg(test)]
+mod acp_tests;
 #[cfg(test)]
 mod review_regressions {
     use super::*;
@@ -932,7 +935,7 @@ mod image_wire_tests {
                     adapter.ingest(json!({"id":"initialize","result":{}})).unwrap();
                     adapter.ingest(json!({"id":"thread","result":{"thread":{"id":"fixture"},"model":"fixture-model"}})).unwrap();
                 }
-                Tool::Antigravity => {
+                Tool::Antigravity | Tool::Other(_) => {
                     adapter.ingest(json!({"id":"initialize","result":{"protocolVersion":1,"agentCapabilities":{"promptCapabilities":{"image":true}}}})).unwrap();
                     adapter.ingest(json!({"id":"session","result":{"sessionId":"fixture","models":{"currentModelId":"fixture-model","availableModels":[{"modelId":"fixture-model","name":"Fixture"}]}}})).unwrap();
                 }
@@ -959,7 +962,7 @@ mod image_wire_tests {
                     assert!(path.is_absolute());
                     std::fs::read(path).unwrap()
                 }
-                Tool::Antigravity => {
+                Tool::Antigravity | Tool::Other(_) => {
                     let wire = effects.writes.iter().find(|v| v["method"] == "session/prompt").unwrap();
                     let block = &wire["params"]["prompt"][1];
                     assert_eq!(block["mimeType"], "image/png");

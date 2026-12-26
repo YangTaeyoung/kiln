@@ -72,8 +72,18 @@ pub fn prepare_with_options(
     );
     let agent = super::remote_terminal::agent(tool, cwd.clone()).map_err(anyhow::Error::msg)?;
     let (mut environment, extension_report) = accounts.prepare_launch_environment(tool)?;
-    super::agent_launch::pin_runtime_path(&mut environment)?;
-    if !environment
+    let program = match tool {
+        Tool::Other(_) => {
+            let program = super::agent_launch::gui_program(tool);
+            let binary = super::agent_launch::gui_executable(tool)
+                .ok_or_else(|| anyhow::anyhow!(kiln_common::trf!("{program}을 찾을 수 없습니다. 설치 후 다시 시작해 주세요.")))?;
+            std::path::absolute(binary)?.to_string_lossy().into_owned()
+        }
+        _ => agent.program.context("missing CLI")?,
+    };
+    super::agent_launch::pin_agent_path(&mut environment, tool, Some(&program))?;
+    // The other agents keep using their own configuration as it is.
+    if !matches!(tool, Tool::Other(_)) && !environment
         .iter()
         .any(|(key, _)| key == "KILN_AGENT_PROFILE")
     {
@@ -86,7 +96,7 @@ pub fn prepare_with_options(
                     .unwrap_or_else(|| env.home.join(".claude")),
             ),
             Tool::Codex => ("CODEX_HOME", env.codex_home.clone()),
-            Tool::Antigravity => ("HOME", env.home.clone()),
+            Tool::Antigravity | Tool::Other(_) => ("HOME", env.home.clone()),
         };
         environment.push((key.into(), value.to_string_lossy().into_owned()));
         if tool == Tool::Antigravity {
@@ -118,7 +128,7 @@ pub fn prepare_with_options(
     extension_report.write_prepared(&dir.join("extension-report.json"))?;
     let config = Config {
         descriptor,
-        program: agent.program.context("missing CLI")?.into(),
+        program: program.into(),
         environment,
         initial_prompt,
         launch_options,
@@ -221,7 +231,7 @@ pub fn descriptor(spec: &SpawnSpec) -> Option<Descriptor> {
         return None;
     }
     let tool_key = get("KILN_GUI_TOOL")?;
-    let tool = Tool::ALL.into_iter().find(|t| t.key() == tool_key)?;
+    let tool = Tool::from_key(&tool_key)?;
     Some(Descriptor {
         id,
         tool,
@@ -447,6 +457,7 @@ fn handoff_error(error: &str) -> Option<&'static str> {
         "KILN_HANDOFF_BUSY" => "현재 응답과 대기 중인 승인을 완료한 뒤 전환하세요.",
         "KILN_HANDOFF_HELPERS" => "백그라운드 작업이 실행 중이거나 프로세스 소유권을 확인하지 못했습니다. 작업을 종료한 뒤 전환하세요.",
         "KILN_HANDOFF_HISTORY" => "저장된 원본 대화를 확인하지 못했습니다. GUI 기록은 보존되었습니다.",
+        "KILN_HANDOFF_UNSUPPORTED" => "이 에이전트의 대화는 터미널로 전환할 수 없습니다.",
         "KILN_HANDOFF_STOP" => "이전 에이전트가 아직 종료되지 않았습니다. 터미널을 시작하지 않았습니다.",
         _ if error.starts_with("Finish the current response, approvals, queued work and background processes before switching") => "백그라운드 작업이 실행 중이거나 프로세스 소유권을 확인하지 못했습니다. 작업을 종료한 뒤 전환하세요.",
         _ => return None,

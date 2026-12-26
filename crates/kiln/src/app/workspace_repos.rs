@@ -838,6 +838,23 @@ impl RepositoryWorkspace {
                         self.agent_program = program.into();
                     }
                 }
+                let others = super::agent_launch::installed(ui.ctx()).into_iter().map(|found| found.agent)
+                    .filter(|agent| super::agent_launch::takes_request(*agent)).collect::<Vec<_>>();
+                if !others.is_empty() {
+                    let current = others.iter().find(|agent| agent.spec().program == self.agent_program);
+                    let (label, icon) = current.map_or((kiln_common::i18n::tr("다른 에이전트"), Icon::Plus), |agent| (agent.spec().name, Icon::Agent(*agent)));
+                    let width = agent_choice_width(ui, label);
+                    let more = agent_choice(ui, current.is_some(), label, icon, width);
+                    egui::Popup::menu(&more).show(|ui| {
+                        egui::ScrollArea::vertical().max_height(260.0).show(ui, |ui| for agent in others {
+                            let spec = agent.spec();
+                            if kiln_common::widgets::button_with(ui, Some(Icon::Agent(agent)), spec.name, kiln_common::widgets::ButtonKind::Ghost, true).clicked() {
+                                self.agent_program = spec.program.into();
+                                ui.close();
+                            }
+                        });
+                    });
+                }
             });
             let can_start = ready
                 && !self.prompt.trim().is_empty()

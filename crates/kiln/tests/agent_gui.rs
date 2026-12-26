@@ -317,7 +317,7 @@ fn native_command_stop(runtime: &Runtime) {
     );
 }
 fn inflight_followups(runtime: &Runtime) {
-    for tool in Tool::ALL {
+    for tool in Tool::NATIVE {
         let (_, descriptor, session, _) = runtime.spawn(tool, "followup");
         let project = descriptor.cwd.clone();
         let mut client = Client::connect(descriptor);
@@ -409,7 +409,7 @@ fn reopen_workspace_conversation(runtime: &Runtime) {
 #[test]
 fn daemon_pty_protocol_decisions_restore_stop_and_final_output() {
     let runtime = Runtime::new();
-    for tool in Tool::ALL {
+    for tool in Tool::NATIVE {
         let (spec, descriptor, session, directory) = runtime.spawn(tool, "conversation");
         let project = descriptor.cwd.clone();
         let mut client = Client::connect(descriptor.clone());
@@ -544,7 +544,7 @@ fn daemon_pty_protocol_decisions_restore_stop_and_final_output() {
                     response["result"]["decision"],
                     if allowed { "accept" } else { "decline" }
                 ),
-                Tool::Antigravity => assert_eq!(
+                Tool::Antigravity | Tool::Other(_) => assert_eq!(
                     response["result"]["outcome"]["optionId"],
                     if allowed { "allow" } else { "deny" }
                 ),
@@ -564,7 +564,7 @@ fn daemon_pty_protocol_decisions_restore_stop_and_final_output() {
     }
     native_command_stop(&runtime);
     inflight_followups(&runtime);
-    for tool in Tool::ALL {
+    for tool in Tool::NATIVE {
         for mode in ["closed-input", "exit", "exit-held"] {
             if mode == "closed-input" && tool != Tool::Claude {
                 continue;

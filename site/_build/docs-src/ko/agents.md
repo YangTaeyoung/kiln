@@ -32,6 +32,16 @@ Antigravity는 다음 방법으로도 시작할 수 있습니다.
 
 패널 상단의 오른쪽·아래쪽 분할 버튼에서 새 패널에 열 터미널이나 에이전트를 고를 수 있습니다. 분할 단축키는 터미널을 바로 엽니다.
 
+## 다른 코딩 에이전트 {#other-agents}
+
+Kiln은 OpenCode, Gemini CLI, GitHub Copilot, Cursor, Qwen Code, Kimi Code, Goose, Kiro, Cline, Kilo Code, Factory Droid, Auggie, Grok Build, Qoder, Junie, Mistral Vibe, Hermes Agent, Pi, Amp, Crush, Aider, OpenHands도 실행합니다. 에이전트의 CLI를 설치하고 로그인하면 **새 작업**, 나누기 메뉴, 명령 팔레트에 나타나고, 요청 양식에서는 **다른 에이전트** 아래에 표시됩니다.
+
+- Crush, Aider, OpenHands는 터미널에서만 열리며 요청 양식으로 요청을 받을 수 없습니다. 메뉴에 **터미널**로 표시됩니다.
+- Mistral Vibe, Pi, Amp는 대화 GUI를 쓰려면 각각 `vibe-acp`, `pi-acp`, `amp-acp` 브리지가 필요합니다. 없으면 터미널에서 열립니다.
+- 로그인이 필요하면 터미널에서 실행할 명령이 대화에 표시됩니다. 로그인한 뒤 대화를 다시 시작하세요.
+
+이 에이전트들은 각자 CLI의 로그인을 그대로 사용합니다. 계정 저장과 사용량, GUI와 터미널 사이의 대화 전환, 대화 동기화, CLI 업데이트, 모바일 앱은 Claude Code, Codex, Antigravity만 지원합니다. Kiln을 다시 시작하면 터미널 패널은 이전 대화를 이어가지 않고 에이전트를 새로 실행합니다.
+
 ## 대화 화면 또는 터미널 {#conversation-gui}
 
 **새 작업**과 오른쪽/아래 분할 메뉴에서 에이전트를 고르기 전에 **대화 GUI** 또는 **터미널**을 선택하세요. 새 에이전트는 대화 GUI로 시작합니다. **설정 → 동작 → 새 에이전트 표시 방식**에서 기본값을 바꿀 수 있습니다. 일반 터미널, SSH, 기존 터미널 작업은 현재 표시 방식을 유지합니다.

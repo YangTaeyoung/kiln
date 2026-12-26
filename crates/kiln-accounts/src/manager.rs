@@ -208,6 +208,10 @@ impl Settings {
             Tool::Claude => &self.claude,
             Tool::Codex => &self.codex,
             Tool::Antigravity => &self.antigravity,
+            Tool::Other(_) => {
+                static NONE: std::sync::LazyLock<ToolSettings> = std::sync::LazyLock::new(ToolSettings::default);
+                &NONE
+            }
         }
     }
 
@@ -216,15 +220,20 @@ impl Settings {
             Tool::Claude => &mut self.claude,
             Tool::Codex => &mut self.codex,
             Tool::Antigravity => &mut self.antigravity,
+            Tool::Other(_) => unreachable!("{NO_ACCOUNTS}"),
         }
     }
 }
+
+/// Callers check [`Tool::has_accounts`] before changing or polling accounts.
+const NO_ACCOUNTS: &str = "this agent has no saved accounts";
 
 fn idx(t: Tool) -> usize {
     match t {
         Tool::Claude => 0,
         Tool::Codex => 1,
         Tool::Antigravity => 2,
+        Tool::Other(_) => unreachable!("{NO_ACCOUNTS}"),
     }
 }
 
@@ -319,7 +328,7 @@ impl AccountManager {
     pub fn with_env(env: Env) -> Self {
         let settings: Settings = kiln_common::store::load_json(&env.settings_path);
         let mut usage = HashMap::new();
-        for t in Tool::ALL.into_iter().filter(|tool| tool.has_accounts()) {
+        for t in Tool::NATIVE.into_iter().filter(|tool| tool.has_accounts()) {
             for p in &settings.tool(t).profiles {
                 if let Some(u) = &p.last_usage {
                     usage.insert((t, p.profile.id.clone()), u.clone());
@@ -454,7 +463,7 @@ impl AccountManager {
 
     fn check_profile_credentials(&self) {
         let _op = self.inner.op.lock();
-        for tool in Tool::ALL {
+        for tool in Tool::NATIVE {
             for p in self.profiles(tool) {
                 if self.connection_summary(tool, &p.id).is_some() { continue; }
                 // An unapplied successful login is ready for Apply, not logged out.
@@ -472,6 +481,7 @@ impl AccountManager {
                         // Missing identity and unsupported auth methods are not logout.
                         Tool::Codex => codex::credentials_missing(secret),
                         Tool::Antigravity => antigravity::access_token(secret).is_err(),
+                        Tool::Other(_) => false,
                     });
                     let digest = secret.as_deref().and_then(|secret| claude::access_token(secret).ok()).map(|token| {
                         use sha2::{Digest, Sha256};
@@ -660,6 +670,7 @@ impl AccountManager {
             Tool::Claude => env.claude_secret(env.claude_config_dir.as_deref()),
             Tool::Codex => Ok(codex::read_credentials(&env.codex_home, env.store.as_ref())?.map(|v| (v, None))),
             Tool::Antigravity => env.store.get(antigravity::SERVICE, antigravity::ACCOUNT)?.map(|raw| antigravity::decode(&raw).map(|s| (s, None))).transpose(),
+            Tool::Other(_) => Ok(None),
         }
     }
 
@@ -676,6 +687,7 @@ impl AccountManager {
             Tool::Claude => write_secret_atomic(&env.claude_credentials_path(), secret.as_bytes()),
             Tool::Codex => write_secret_atomic(&codex::auth_path(&env.codex_home), secret.as_bytes()),
             Tool::Antigravity => bail!("Antigravity logins are not saved as accounts"),
+            Tool::Other(_) => bail!(NO_ACCOUNTS),
         }
     }
 
@@ -691,7 +703,7 @@ impl AccountManager {
                 }
             },
             Tool::Codex => (live_secret.and_then(codex::auth_email), None),
-            Tool::Antigravity => (None, None),
+            Tool::Antigravity | Tool::Other(_) => (None, None),
         }
     }
 
@@ -812,7 +824,7 @@ impl AccountManager {
                     config.key = native_key?;
                 }
             }
-            Tool::Antigravity => return None,
+            Tool::Antigravity | Tool::Other(_) => return None,
         }
         if !config.base_url.is_empty() { config.preset = Preset::Gateway; }
         config.launch(tool).ok()?;
@@ -867,12 +879,13 @@ impl AccountManager {
 
     /// 현재 로그인된 계정을 프로필로 저장하고 활성으로 표시한다. 같은 이메일이 있으면 그 프로필을 갱신한다.
     pub fn save_current(&self, tool: Tool, label: &str) -> Result<Profile> {
-        ensure!(tool.has_accounts(), "Antigravity logins are not saved as accounts");
+        ensure!(tool.has_accounts(), "{} logins are not saved as accounts", tool.display_name());
         let _op = self.inner.op.lock();
         let (secret, acct) = self.read_live(tool)?.ok_or_else(|| match tool {
             Tool::Claude => anyhow!(kiln_common::i18n::tr("저장할 Claude Code 계정이 없습니다. ‘새 계정 추가’에서 로그인하세요")),
             Tool::Codex => anyhow!(kiln_common::i18n::tr("저장할 Codex 계정이 없습니다. ‘새 계정 추가’에서 로그인하세요")),
             Tool::Antigravity => anyhow!(kiln_common::i18n::tr("저장할 Antigravity 계정이 없습니다. ‘새 계정 추가’에서 로그인하세요")),
+            Tool::Other(_) => anyhow!(NO_ACCOUNTS),
         })?;
         if tool == Tool::Codex && !codex::has_chatgpt_tokens(&secret) {
             bail!(kiln_common::trf!("Codex 가 ChatGPT 계정으로 로그인되어 있지 않습니다(API 키 로그인은 저장하지 않습니다)"));
@@ -1106,11 +1119,12 @@ impl AccountManager {
                 Tool::Claude => env.claude_config_dir.clone().unwrap_or_else(||env.home.join(".claude")),
                 Tool::Codex => env.codex_home.clone(),
                 Tool::Antigravity => bail!("Antigravity logins are not saved as accounts"),
+                Tool::Other(_) => bail!(NO_ACCOUNTS),
             };
             for file in match tool {
                 Tool::Claude => &["settings.json", "CLAUDE.md"][..],
                 Tool::Codex => &["config.toml", "AGENTS.md"][..],
-                Tool::Antigravity => &[][..],
+                Tool::Antigravity | Tool::Other(_) => &[][..],
             } {
                 if !dir.join(file).exists() && let Ok(bytes) = std::fs::read(source.join(file)) { write_secret_atomic(&dir.join(file), &bytes)?; }
             }
@@ -1142,7 +1156,7 @@ impl AccountManager {
         if !self.profiles(tool).iter().any(|p|p.id==*id) {bail!("original account was removed");}
         let marker = variables.iter().find(|(key, _)| key == connection::MARKER).map(|(_, value)| value);
         ensure!(if self.connection_summary(tool, id).is_some() { marker == Some(id) } else { marker.is_none() }, "Connection identity changed");
-        let key=match tool {Tool::Claude=>"CLAUDE_CONFIG_DIR",Tool::Codex=>"CODEX_HOME",Tool::Antigravity=>"HOME"};
+        let key=match tool {Tool::Claude=>"CLAUDE_CONFIG_DIR",Tool::Codex=>"CODEX_HOME",Tool::Antigravity=>"HOME",Tool::Other(_)=>bail!(NO_ACCOUNTS)};
         let config=variables.iter().find(|(k,_)|k==key).map(|(_,v)|PathBuf::from(v)).context("original account configuration missing")?;
         if config!=self.runtime_dir(tool,id) {bail!("account configuration changed");}
         if tool == Tool::Claude { crate::claude_mcp::inherit(&self.inner.env.claude_json_path(), &config)?; }
@@ -1215,6 +1229,7 @@ impl AccountManager {
                 codex::read_credentials(&dir, self.inner.env.store.as_ref())
             },
             Tool::Antigravity => antigravity::read(&self.inner.env, &dir),
+            Tool::Other(_) => Ok(None),
         }
     }
 
@@ -1468,7 +1483,7 @@ impl AccountManager {
                 if inner.shutting_down.load(Ordering::Relaxed) { break; }
                 let manager = AccountManager { inner };
                 let periodic = std::time::Instant::now() >= next;
-                for tool in Tool::ALL.into_iter().filter(|tool| tool.has_accounts()) {
+                for tool in Tool::NATIVE.into_iter().filter(|tool| tool.has_accounts()) {
                     if periodic || manager.usage_due(tool, now_unix()) {
                         manager.refresh_usage_impl(tool, false);
                     }
@@ -1506,7 +1521,7 @@ impl AccountManager {
             opened
         });
         if opened {
-            for tool in Tool::ALL.into_iter().filter(|tool| tool.has_accounts()) { self.refresh_usage(tool); }
+            for tool in Tool::NATIVE.into_iter().filter(|tool| tool.has_accounts()) { self.refresh_usage(tool); }
         }
     }
 
@@ -1683,7 +1698,7 @@ impl AccountManager {
             let email = match tool {
                 Tool::Claude => self.runtime_oauth(tool, id)?.as_ref().and_then(claude::oauth_email),
                 Tool::Codex => codex::auth_email(&secret),
-                Tool::Antigravity => None,
+                Tool::Antigravity | Tool::Other(_) => None,
             };
             if !matches(email) { bail!("account credentials do not match saved profile"); }
             if let Some(live) = self.live_stands_in(tool, id, &secret) { return Ok(Some((live, UsageSource::Live))); }
@@ -1697,7 +1712,7 @@ impl AccountManager {
         let email = match tool {
             Tool::Claude => stored.oauth_account.as_ref().and_then(claude::oauth_email),
             Tool::Codex => secret.as_deref().and_then(codex::auth_email),
-            Tool::Antigravity => None,
+            Tool::Antigravity | Tool::Other(_) => None,
         };
         if secret.is_some() && !matches(email) { bail!("account credentials do not match saved profile"); }
         Ok(secret.map(|secret| (secret, UsageSource::Snapshot)))
@@ -1811,7 +1826,7 @@ impl AccountManager {
                 Tool::Codex => serde_json::from_str::<Value>(&secret).ok().map(|doc| format!("{}\0{}",
                     doc.pointer("/tokens/access_token").and_then(Value::as_str).unwrap_or_default(),
                     doc.pointer("/tokens/account_id").and_then(Value::as_str).unwrap_or_default())).unwrap_or_default(),
-                Tool::Antigravity => String::new(),
+                Tool::Antigravity | Tool::Other(_) => String::new(),
             };
             let mut fingerprint = Sha256::digest(identity.as_bytes()).to_vec();
             let now = clock();
@@ -1853,6 +1868,7 @@ impl AccountManager {
                 Tool::Claude => claude::access_token(&secret).and_then(|token| (self.inner.env.probe)(&token)),
                 Tool::Codex => (self.inner.env.codex_probe.as_ref().expect("online probe"))(&secret),
                 Tool::Antigravity => Err(anyhow!("Antigravity usage is not available")),
+                Tool::Other(_) => Err(anyhow!(NO_ACCOUNTS)),
             };
             let _op = self.inner.op.lock();
             // A response belongs to the exact profile credentials it was requested with.
@@ -2278,7 +2294,7 @@ mod tests {
                 let login = |email, marker| match tool {
                     Tool::Claude => login_claude(&env, &store, email, marker),
                     Tool::Codex => login_codex(&env, email, marker),
-                    Tool::Antigravity => unreachable!(),
+                    Tool::Antigravity | Tool::Other(_) => unreachable!(),
                 };
                 login("a@example.test", "a");
                 let manager = AccountManager::with_env(env.clone());
@@ -2288,7 +2304,7 @@ mod tests {
                     let other = match tool {
                         Tool::Claude => claude_cred("b"),
                         Tool::Codex => fake_auth("b@example.test", "b"),
-                        Tool::Antigravity => unreachable!(),
+                        Tool::Antigravity | Tool::Other(_) => unreachable!(),
                     };
                     manager.restore_runtime(tool, &profile.id, Some(&other), Some(&serde_json::json!({"emailAddress":"b@example.test"}))).unwrap();
                 } else { login("b@example.test", "b"); }
@@ -2387,7 +2403,7 @@ mod tests {
         manager.start_usage_updates_with_interval(interval); // Idempotent, including the background lifecycle.
         let wait_for = |wanted| {
             let deadline = std::time::Instant::now() + std::time::Duration::from_secs(5);
-            while calls.load(Ordering::Relaxed) < wanted || Tool::ALL.iter().any(|&tool| manager.is_refreshing(tool)) {
+            while calls.load(Ordering::Relaxed) < wanted || Tool::NATIVE.iter().any(|&tool| manager.is_refreshing(tool)) {
                 assert!(std::time::Instant::now() < deadline);
                 std::thread::sleep(interval);
             }
