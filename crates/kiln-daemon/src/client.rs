@@ -495,11 +495,14 @@ fn spawn_via_wmi(cmd: &std::process::Command) -> std::io::Result<()> {
         .collect();
     let directory = cmd.get_current_dir().map(|d| d.to_string_lossy().into_owned());
     // ShowWindow 0 hides the window and CreateFlags 8 (DETACHED_PROCESS) gives no console.
+    // Use only language features and type accelerators here. A cmdlet such as New-CimInstance
+    // makes PowerShell search every installed module first, which can take longer than a
+    // client waits for a new terminal. The blank line ends the statement on standard input.
     let script = format!(
-        "$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ShowWindow=[uint16]0; CreateFlags=[uint32]8; EnvironmentVariables=[string[]]@({})}}; $a = @{{CommandLine={}; ProcessStartupInformation=$s}}; {}$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments $a; exit $r.ReturnValue\n",
+        "try {{ $s = ([wmiclass]'\\\\.\\root\\cimv2:Win32_ProcessStartup').CreateInstance(); $s.ShowWindow = [uint16]0; $s.CreateFlags = [uint32]8; $s.EnvironmentVariables = [string[]]@({}); $r = ([wmiclass]'\\\\.\\root\\cimv2:Win32_Process').Create({}, {}, $s); if ($null -eq $r) {{ exit 1 }}; exit $r.ReturnValue }} catch {{ exit 1 }}\n\n",
         variables.join(","),
         ps_text(&line),
-        directory.map(|d| format!("$a.CurrentDirectory = {}; ", ps_text(&d))).unwrap_or_default(),
+        directory.map_or_else(|| "$null".to_string(), |d| ps_text(&d)),
     );
     // The script reaches PowerShell on standard input, so environment values never appear in
     // a command line or a file.
