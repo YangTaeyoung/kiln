@@ -48,7 +48,7 @@ mod mac_foreground {
     }
 
     fn is_agent(pid: u32) -> bool {
-        matches!(super::display_name(pid).as_deref(), Some("codex" | "claude" | "agy"))
+        super::display_name(pid).is_some_and(|name| kiln_proto::AGENT_PROCESSES.contains(&name.as_str()))
     }
 
     fn is_shell(pid: u32) -> bool {
@@ -122,7 +122,7 @@ fn raw_display_name(pid: u32) -> Option<String> {
         if let Some(a0) = args.first() {
             let n = base(a0.trim_start_matches('-'));
             let interp = ["node", "python", "python3", "bun", "deno", "ruby", "perl"];
-            if interp.contains(&n.as_str()) {
+            if interp.contains(&n.as_str()) || n.strip_prefix("python3.").is_some_and(|minor| minor.bytes().all(|b| b.is_ascii_digit())) {
                 if let Some(script) = args.iter().skip(1).find(|a| !a.starts_with('-')) {
                     let s = base(script);
                     return Some(s.strip_suffix(".js").or(s.strip_suffix(".py")).unwrap_or(&s).to_string());

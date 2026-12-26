@@ -1,6 +1,13 @@
-//! ACP v1. No filesystem/terminal capabilities are advertised: tools stay in agy.
+//! ACP v1. No filesystem/terminal capabilities are advertised: tools stay in the agent.
 use super::*;
-pub(in crate::app::agent_gui) struct Antigravity {
+/// Shown as sign-in instructions by the view, which knows the agent and the language.
+pub(in crate::app::agent_gui) const SIGN_IN_REQUIRED: &str = "KILN_AGENT_SIGN_IN";
+/// JSON-RPC error code of an agent that needs a login first.
+const AUTH_REQUIRED: i64 = -32000;
+pub(in crate::app::agent_gui) struct Acp {
+    tool: Tool,
+    /// The session request held back until a saved login is accepted.
+    after_login: Option<Value>,
     cwd: PathBuf,
     resume: Option<String>,
     session: String,
@@ -24,9 +31,11 @@ pub(in crate::app::agent_gui) struct Antigravity {
     native: NativeFlight,
     config_ack: bool,
 }
-impl Antigravity {
-    pub fn new(cwd: PathBuf, resume: Option<String>) -> Self {
+impl Acp {
+    pub fn new(tool: Tool, cwd: PathBuf, resume: Option<String>) -> Self {
         Self {
+            tool,
+            after_login: None,
             cwd,
             session: resume.clone().unwrap_or_default(),
             resume,
@@ -56,8 +65,29 @@ impl Antigravity {
         tick_config(&mut self.deferred, &mut e);
         e
     }
+    /// Agents Kiln has no dedicated integration for vary in how strictly they follow the
+    /// protocol, so a stray message from one must not end the conversation.
+    fn lenient(&self) -> bool {
+        matches!(self.tool, Tool::Other(_))
+    }
+    fn message_id(&self) -> String {
+        let prefix = if self.tool == Tool::Antigravity { "agy" } else { self.tool.key() };
+        format!("{prefix}-{}", journal::unique())
+    }
+    /// The advertised method that reuses a saved login, for agents that require one.
+    fn saved_login(&self, methods: &Value) -> Option<&'static str> {
+        let Tool::Other(agent) = self.tool else { return None };
+        let offered = |id: &str| methods.as_array().into_iter().flatten().any(|m| m["id"] == id);
+        agent.spec().acp.as_ref()?.saved_logins.iter().copied().find(|id| offered(id))
+    }
     pub(super) fn resuming(&self) -> bool {
         self.resume.is_some()
+    }
+    pub(super) fn arguments(&self) -> Vec<String> {
+        match self.tool {
+            Tool::Other(agent) => agent.spec().acp.iter().flat_map(|acp| acp.args).map(|arg| arg.to_string()).collect(),
+            _ => vec!["acp".into()],
+        }
     }
     pub fn start(&mut self) -> Effects {
         let mut e = Effects::default();
@@ -98,7 +128,8 @@ impl Antigravity {
                     self.ready
                         && self.deferred.is_none()
                         && self.retired_configs.is_empty(),
-                    "Antigravity configuration is not ready"
+                    "{} configuration is not ready",
+                    self.tool.display_name()
                 );
                 self.controls
                     .iter()
@@ -124,11 +155,13 @@ impl Antigravity {
             } => {
                 ensure!(
                     self.ready && self.next_prompt.is_none(),
-                    "Antigravity is not ready for a new message"
+                    "{} is not ready for a new message",
+                    self.tool.display_name()
                 );
                 ensure!(
                     attachments.is_empty() || self.image,
-                    "this Antigravity session does not support images"
+                    "this {} session does not support images",
+                    self.tool.display_name()
                 );
                 let target = if !self.model_settled {
                     Some(model.clone().or_else(||self.selected.clone()).context("The model configuration is unsettled; choose an explicit model before submitting")?)
@@ -136,21 +169,22 @@ impl Antigravity {
                     model.clone()
                 };
                 let mut prompt = vec![json!({"type":"text","text":text})];
-                prompt.extend(image_blocks(id, attachments, Tool::Antigravity)?);
+                prompt.extend(image_blocks(id, attachments, self.tool)?);
                 let user = rpc(
                     json!("prompt"),
                     "session/prompt",
                     json!({"sessionId":self.session,"prompt":prompt}),
                 );
                 if self.busy {
-                    ensure!(self.deferred.is_none() && self.retired_configs.is_empty(), "Antigravity configuration is still settling");
+                    ensure!(self.deferred.is_none() && self.retired_configs.is_empty(), "{} configuration is still settling", self.tool.display_name());
                     self.next_prompt = Some((c.clone(), id.into()));
                     return Ok(e);
                 }
                 if !self.model_settled || (target.is_some() && target != self.selected) {
                     ensure!(
                         self.models.iter().any(|m| Some(&m.id) == target.as_ref()),
-                        "model is not available in this Antigravity session"
+                        "model is not available in this {} session",
+                        self.tool.display_name()
                     );
                     let (method, params) = if let Some(config) = &self.model_config {
                         (
@@ -187,7 +221,7 @@ impl Antigravity {
                 } else {
                     e.write(user);
                 }
-                self.message = format!("agy-{}", journal::unique());
+                self.message = self.message_id();
                 self.busy = true;
                 e.state(Lifecycle::Running);
             }
@@ -199,7 +233,7 @@ impl Antigravity {
                 let (id, options) = self
                     .pending
                     .get(request_id)
-                    .context("this Antigravity request is no longer pending")?
+                    .context("this request is no longer pending")?
                     .clone();
                 let response = self.permission(&options, decision)?;
                 self.pending.remove(request_id);
@@ -507,14 +541,26 @@ impl Antigravity {
         }
         e.event(Event::Tool(tool.clone()));
     }
+    fn finish_turn(&mut self, e: &mut Effects) -> Result<()> {
+        self.busy = false;
+        self.pending.clear();
+        if let Some((command, runtime)) = self.next_prompt.take() {
+            e.merge(self.command(&command, &runtime)?);
+        } else {
+            e.accepted = true;
+            e.state(Lifecycle::Ready);
+        }
+        Ok(())
+    }
     pub fn ingest(&mut self, v: Value) -> Result<Effects> {
         let mut e = Effects::default();
         let method = s(&v, "method");
         let p = &v["params"];
         if !method.is_empty() && v.get("id").is_some() {
             if method == "session/request_permission" {
+                // Subagents ask on behalf of their own session; this process serves only ours.
                 ensure!(
-                    s(p, "sessionId") == self.session,
+                    self.lenient() || s(p, "sessionId") == self.session,
                     "permission belongs to another session"
                 );
                 let id = v["id"].clone();
@@ -599,13 +645,28 @@ impl Antigravity {
                 self.busy = false;
                 e.cancelled = true;
                 e.event(Event::Error(
-                    "Antigravity rejected the setting; no deferred task was sent.".into(),
+                    format!("{} rejected the setting; no deferred task was sent.", self.tool.display_name()),
                 ));
                 e.state(Lifecycle::Ready);
                 return Ok(e);
             }
             if let Some(error) = v.get("error") {
-                anyhow::bail!("Antigravity {id} failed: {}", text(error));
+                if id == "prompt" && self.lenient() {
+                    // A failed turn (rate limit, unavailable model) leaves the session usable.
+                    let reason = error["message"].as_str().filter(|m| !m.is_empty()).map_or_else(|| text(error), str::to_owned);
+                    // Some agents open a session first and ask for the login only now.
+                    e.event(Event::Error(if error["code"] == AUTH_REQUIRED {
+                        SIGN_IN_REQUIRED.into()
+                    } else {
+                        format!("{}: {reason}", self.tool.display_name())
+                    }));
+                    self.finish_turn(&mut e)?;
+                    return Ok(e);
+                }
+                if self.lenient() && !self.ready && (id == "authenticate" || error["code"] == AUTH_REQUIRED) {
+                    anyhow::bail!(SIGN_IN_REQUIRED);
+                }
+                anyhow::bail!("{} {id} failed: {}", self.tool.display_name(), text(error));
             }
             let r = &v["result"];
             if self
@@ -680,24 +741,38 @@ impl Antigravity {
                 "initialize" => {
                     ensure!(
                         r["protocolVersion"].as_u64() == Some(1),
-                        "unsupported Antigravity ACP version"
+                        "unsupported {} ACP version",
+                        self.tool.display_name()
                     );
                     self.image = r["agentCapabilities"]["promptCapabilities"]["image"].as_bool()
                         == Some(true);
                     let (method, params) = if let Some(id) = &self.resume {
+                        let load = r["agentCapabilities"]["loadSession"].as_bool() == Some(true);
                         ensure!(
-                            r["agentCapabilities"]["loadSession"].as_bool() == Some(true),
-                            "Antigravity cannot resume this conversation; retained history is disconnected"
+                            load || r["agentCapabilities"]["sessionCapabilities"]["resume"].is_object(),
+                            "{} cannot resume this conversation; retained history is disconnected",
+                            self.tool.display_name()
                         );
                         self.loading = true;
                         (
-                            "session/load",
+                            if load { "session/load" } else { "session/resume" },
                             json!({"sessionId":id,"cwd":self.cwd,"mcpServers":[]}),
                         )
                     } else {
                         ("session/new", json!({"cwd":self.cwd,"mcpServers":[]}))
                     };
-                    e.write(rpc(json!("session"), method, params));
+                    let session = rpc(json!("session"), method, params);
+                    if let Some(login) = self.saved_login(&r["authMethods"]) {
+                        self.after_login = Some(session);
+                        e.write(rpc(json!("authenticate"), "authenticate", json!({"methodId":login,"_meta":{"headless":true}})));
+                    } else {
+                        e.write(session);
+                    }
+                }
+                "authenticate" => {
+                    if let Some(session) = self.after_login.take() {
+                        e.write(session);
+                    }
                 }
                 "session" => {
                     if self.resume.is_none() {
@@ -705,12 +780,14 @@ impl Antigravity {
                     } else if let Some(id) = r.get("sessionId").and_then(Value::as_str) {
                         ensure!(
                             id == self.session,
-                            "Antigravity resumed a different session"
+                            "{} resumed a different session",
+                            self.tool.display_name()
                         );
                     }
                     ensure!(
                         !self.session.is_empty(),
-                        "Antigravity did not return a native session ID"
+                        "{} did not return a native session ID",
+                        self.tool.display_name()
                     );
                     self.loading = false;
                     self.ready = true;
@@ -719,25 +796,17 @@ impl Antigravity {
                     e.state(Lifecycle::Ready);
                 }
 
-                "prompt" => {
-                    self.busy = false;
-                    self.pending.clear();
-                    if let Some((command, runtime)) = self.next_prompt.take() {
-                        e.merge(self.command(&command, &runtime)?);
-                    } else {
-                        e.accepted = true;
-                        e.state(Lifecycle::Ready);
-                    }
-                }
+                "prompt" => self.finish_turn(&mut e)?,
                 _ => {}
             }
             return Ok(e);
         }
         if method == "session/update" {
-            ensure!(
-                s(p, "sessionId") == self.session,
-                "update belongs to another session"
-            );
+            if s(p, "sessionId") != self.session {
+                // OpenCode also reports the sessions of its subagents.
+                ensure!(self.lenient(), "update belongs to another session");
+                return Ok(e);
+            }
             // Loading replays native history; the durable journal already holds it. Do not duplicate it.
             let u = &p["update"];
             if self.loading
@@ -762,7 +831,7 @@ impl Antigravity {
                 "tool_call" | "tool_call_update" => {
                     e.accepted = self.busy && self.next_prompt.is_none();
                     self.tool(u, &mut e);
-                    self.message = format!("agy-{}", journal::unique());
+                    self.message = self.message_id();
                 }
                 "current_mode_update" => e.event(Event::Modes {
                     choices: vec![],

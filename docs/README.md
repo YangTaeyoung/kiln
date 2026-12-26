@@ -17,6 +17,7 @@ Start with [getting started](getting-started.md), then open the guide for your t
 | [0.3.0 source notes](releases/0.3.0.md) | Unpublished expanded GUI features and delivery boundary |
 | [0.3.0 native verification](maintainers/0.3.0-status.md) | Observed provider controls/tools, inference provenance, IME and cleanup limits |
 | [Agent accounts](accounts.md) | Browser sign-in, recovery, automatic usage updates and account switching |
+| [Other coding agents](coding-agents.md) | OpenCode, Gemini CLI, Copilot, Cursor and more: views, login and limits |
 | [Antigravity CLI](antigravity.md) | Starting `agy`, conversation restart, updates and copies in Claude Code and Codex |
 | [Database tools](databases.md) | Connections, SQL completion, schema editing and metadata boundaries |
 | [File editor](editor.md) | Language detection, completion and language-server setup |

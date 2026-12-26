@@ -28,25 +28,74 @@ pub use ui::{AccountsEvent, accounts_settings_ui};
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase")]
+pub use kiln_common::agents::Agent;
+
+/// A coding agent. Saved and sent as its [`Tool::key`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 pub enum Tool {
     Claude,
     Codex,
     Antigravity,
+    /// An agent run as installed: no saved accounts, usage or conversation sync.
+    Other(Agent),
+}
+
+impl Serialize for Tool {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_str(self.key())
+    }
+}
+
+impl<'de> Deserialize<'de> for Tool {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let key = String::deserialize(deserializer)?;
+        Tool::from_key(&key).ok_or_else(|| serde::de::Error::custom(format!("unknown agent `{key}`")))
+    }
 }
 
 impl Tool {
-    pub const ALL: [Tool; 3] = [Tool::Claude, Tool::Codex, Tool::Antigravity];
+    /// Agents with a dedicated integration.
+    pub const NATIVE: [Tool; 3] = [Tool::Claude, Tool::Codex, Tool::Antigravity];
     /// Providers with quota polling and cross-account conversation rotation.
     pub const ACCOUNTS: [Tool; 2] = [Tool::Claude, Tool::Codex];
 
-    /// Whether Kiln saves and switches this tool's logins.
-    pub fn has_accounts(self) -> bool {
-        self != Tool::Antigravity || cfg!(target_os = "macos")
+    /// Every agent Kiln can start.
+    pub fn every() -> impl Iterator<Item = Tool> {
+        Self::NATIVE.into_iter().chain(Agent::ALL.iter().copied().map(Tool::Other))
     }
 
-    pub fn supports_rotation(self) -> bool { self != Tool::Antigravity }
+    pub fn from_key(key: &str) -> Option<Tool> {
+        Self::NATIVE.into_iter().find(|tool| tool.key() == key).or_else(|| Agent::from_key(key).map(Tool::Other))
+    }
+
+    /// The agent whose foreground process is named `process`.
+    pub fn from_process(process: &str) -> Option<Tool> {
+        Self::NATIVE.into_iter().find(|tool| tool.program() == process).or_else(|| Agent::from_process(process).map(Tool::Other))
+    }
+
+    /// Whether Kiln saves and switches this tool's logins.
+    pub fn has_accounts(self) -> bool {
+        match self {
+            Tool::Claude | Tool::Codex => true,
+            Tool::Antigravity => cfg!(target_os = "macos"),
+            Tool::Other(_) => false,
+        }
+    }
+
+    pub fn supports_rotation(self) -> bool { Self::ACCOUNTS.contains(&self) }
+
+    pub fn icon(self) -> kiln_common::icons::Icon {
+        use kiln_common::icons::Icon;
+        match self {
+            Tool::Claude => Icon::Claude,
+            Tool::Codex => Icon::Codex,
+            Tool::Antigravity => Icon::Antigravity,
+            Tool::Other(agent) => Icon::Agent(agent),
+        }
+    }
+
+    /// Whether the conversation GUI talks to this agent over the Agent Client Protocol.
+    pub fn speaks_acp(self) -> bool { matches!(self, Tool::Antigravity | Tool::Other(_)) }
 
     /// The executable name of the CLI.
     pub fn program(self) -> &'static str {
@@ -54,6 +103,7 @@ impl Tool {
             Tool::Claude => "claude",
             Tool::Codex => "codex",
             Tool::Antigravity => "agy",
+            Tool::Other(agent) => agent.spec().program,
         }
     }
 
@@ -62,6 +112,7 @@ impl Tool {
             Tool::Claude => "claude",
             Tool::Codex => "codex",
             Tool::Antigravity => "antigravity",
+            Tool::Other(agent) => agent.spec().key,
         }
     }
 
@@ -70,6 +121,7 @@ impl Tool {
             Tool::Claude => "Claude Code",
             Tool::Codex => "Codex",
             Tool::Antigravity => "Antigravity",
+            Tool::Other(agent) => agent.spec().name,
         }
     }
 }
@@ -186,6 +238,7 @@ pub fn login_command(tool: Tool) -> String {
         Tool::Claude => "claude auth login".to_string(),
         Tool::Codex => "codex login".to_string(),
         Tool::Antigravity => "agy".to_string(),
+        Tool::Other(agent) => agent.spec().login.to_string(),
     }
 }
 
@@ -195,6 +248,8 @@ pub fn resume_command(tool: Tool) -> &'static str {
         Tool::Claude => "claude --continue",
         Tool::Codex => "codex resume --last",
         Tool::Antigravity => "agy -c",
+        // Never reached: only agents with saved accounts are rotated and resumed.
+        Tool::Other(agent) => agent.spec().program,
     }
 }
 
@@ -235,6 +290,18 @@ mod tests {
             ..old.clone()
         };
         assert_eq!(serde_json::from_value::<Usage>(serde_json::to_value(&full).unwrap()).unwrap(), full);
+    }
+
+    #[test]
+    fn agents_are_saved_by_key() {
+        for tool in Tool::every() {
+            let saved = serde_json::to_value(tool).unwrap();
+            assert_eq!(saved, tool.key());
+            assert_eq!(serde_json::from_value::<Tool>(saved).unwrap(), tool);
+            assert_eq!(Tool::from_process(tool.program()), Some(tool));
+        }
+        assert_eq!(serde_json::to_value(Tool::NATIVE).unwrap(), serde_json::json!(["claude", "codex", "antigravity"]));
+        assert!(serde_json::from_value::<Tool>("unknown".into()).is_err());
     }
 
     #[test]

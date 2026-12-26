@@ -26,8 +26,11 @@ fn repeated_open_cancel_failed_launch_and_disconnected_recovery() {
  let cancelled=h.state().debug_focused_pane_id().unwrap();
  assert!(h.state().debug_pending_launches()>0);
  h.state_mut().debug_apply_action(&ctx,Action::ClosePane(cancelled,true));
- for _ in 0..20 {h.step();std::thread::sleep(Duration::from_millis(20));}
- assert_eq!(sessions(&c),initial,"cancelled creation left an orphan daemon session");
+ assert_eq!(h.state().debug_cancelled_launches(),1);
+ // Creating a terminal can take seconds on Windows. Wait for the daemon's answer, then for the kill.
+ pump(&mut h,|h|h.state().debug_cancelled_launches()==0);
+ let deadline=Instant::now()+Duration::from_secs(12);
+ while sessions(&c)!=initial {assert!(Instant::now()<deadline,"cancelled creation left an orphan daemon session");h.step();std::thread::sleep(Duration::from_millis(20));}
  // A missing executable produces an actual ServerMsg::Error carrying req.
  h.state_mut().debug_set_shell(base.join("missing-shell").to_string_lossy().into());
  h.state_mut().debug_apply_action(&ctx,Action::RunInTerminalAt{cwd:root.clone(),command:"printf recovered".into()});

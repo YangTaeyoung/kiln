@@ -79,7 +79,7 @@ pub(super) fn title(tool: &ToolCall, provider: Tool, native_item: Option<&str>) 
     if let Some(kind) = native_item.and_then(operation) {
         return tr(kind).into();
     }
-    if provider == Tool::Antigravity {
+    if provider.speaks_acp() {
         if let Some(meta) = &tool.presentation {
             // A known exact name can refine ACP's deliberately coarse category.
             if let Some(name) = meta.native_name.as_deref().and_then(operation) {
@@ -96,6 +96,9 @@ pub(super) fn title(tool: &ToolCall, provider: Tool, native_item: Option<&str>) 
             if let Some(name) = &meta.native_name {
                 return named(name);
             }
+            if let (Tool::Other(_), Some(title)) = (provider, meta.title.as_deref().map(str::trim).filter(|title| !title.is_empty())) {
+                return title.lines().next().unwrap_or(title).chars().take(80).collect();
+            }
         }
         // Old ACP journals only have generated English titles: do not guess an operation.
         return tr("외부 도구").into();
@@ -104,7 +107,7 @@ pub(super) fn title(tool: &ToolCall, provider: Tool, native_item: Option<&str>) 
 }
 
 pub(super) fn request_title(request: &Request, provider: Tool) -> String {
-    if provider == Tool::Antigravity {
+    if provider.speaks_acp() {
         let tool = ToolCall {
             name: request.title.clone(),
             presentation: Some(ToolPresentation {

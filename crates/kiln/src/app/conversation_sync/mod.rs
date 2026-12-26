@@ -77,7 +77,7 @@ impl Pair {
         match tool {
             Tool::Claude => Some(&self.claude),
             Tool::Codex => Some(&self.codex),
-            Tool::Antigravity => None,
+            Tool::Antigravity | Tool::Other(_) => None,
         }
     }
     fn connect(accounts: &AccountManager) -> Result<Self> {
@@ -117,19 +117,22 @@ fn env_key(tool: Tool) -> &'static str {
         Tool::Claude => "CLAUDE_CONFIG_DIR",
         Tool::Codex => "CODEX_HOME",
         Tool::Antigravity => "KILN_ANTIGRAVITY_DIR",
+        Tool::Other(_) => "",
     }
 }
 /// The ordinary namespace of a tool: its environment variable, else its folder in the home.
 fn default_root(tool: Tool) -> Option<PathBuf> {
     match tool {
         Tool::Antigravity => super::agent_runtime::antigravity_root(),
+        Tool::Other(_) => None,
         _ => std::env::var_os(env_key(tool)).map(PathBuf::from).or_else(|| {
             let home = directories::BaseDirs::new()?.home_dir().to_path_buf();
             Some(home.join(if tool == Tool::Claude { ".claude" } else { ".codex" }))
         }),
     }
 }
-/// Tools whose namespaces receive projections; Antigravity histories are only read.
+/// Tools whose namespaces receive projections; Antigravity histories are only read, and
+/// histories of agents without a dedicated integration are not read at all.
 const PROJECTED: [Tool; 2] = [Tool::Claude, Tool::Codex];
 fn projected(tool: Tool) -> bool {
     PROJECTED.contains(&tool)
@@ -138,7 +141,7 @@ fn opposite(tool: Tool) -> Tool {
     match tool {
         Tool::Claude => Tool::Codex,
         Tool::Codex => Tool::Claude,
-        Tool::Antigravity => Tool::Claude,
+        Tool::Antigravity | Tool::Other(_) => Tool::Claude,
     }
 }
 /// A native session ID: a hyphenated UUID.
@@ -602,7 +605,7 @@ fn read_rows_offsets_titled(
                 }
             }
         }
-        Tool::Antigravity => {}
+        Tool::Antigravity | Tool::Other(_) => {}
     }
     let messages = format::parse(source.tool, &rows)?;
     *title = titles::clean(title);

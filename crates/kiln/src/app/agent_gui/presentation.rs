@@ -31,6 +31,7 @@ fn native_args(tool: Tool, id: &str) -> Result<Vec<String>> {
         Tool::Claude => vec!["--resume".into(), id.into()],
         Tool::Codex => vec!["resume".into(), id.into(), "--no-daemon".into()],
         Tool::Antigravity => vec!["--conversation".into(), id.into()],
+        Tool::Other(_) => anyhow::bail!("KILN_HANDOFF_UNSUPPORTED"),
     })
 }
 

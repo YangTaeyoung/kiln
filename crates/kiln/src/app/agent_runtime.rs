@@ -114,7 +114,7 @@ pub fn managed(tool: Tool, cwd: PathBuf, accounts: &AccountManager) -> Result<Sp
 fn prepare_managed_record(tool: Tool, mut spec: SpawnSpec, accounts: &AccountManager, records: &Path) -> Result<(PathBuf, Record)> {
     let (environment, extension_report) = accounts.prepare_launch_environment(tool)?;
     spec.env = environment;
-    agent_launch::pin_runtime_path(&mut spec.env)?;
+    agent_launch::pin_agent_path(&mut spec.env, tool, spec.program.as_deref())?;
     if tool == Tool::Codex {
         spec.args.push("--no-daemon".into());
         if spec.env.iter().any(|(k, _)| k == "KILN_AGENT_PROFILE") {
@@ -166,7 +166,7 @@ fn prepared_extension_report(path:&Path)->Result<kiln_accounts::extensions::Exte
 }
 /// Resolve the selected account at invocation time without recording shell arguments.
 pub fn run_shell(program: &str, cwd: PathBuf, args: Vec<String>) -> Result<()> {
-    let tool = Tool::ALL.into_iter().find(|tool| tool.program() == program)
+    let tool = Tool::NATIVE.into_iter().find(|tool| tool.program() == program)
         .context("Unknown shell agent")?;
     let accounts = AccountManager::with_env(kiln_accounts::Env::real());
     if super::agent_gui::shell_launch_eligible(tool, &args) {
@@ -232,6 +232,7 @@ pub(super) fn prepare_shell_record(tool: Tool, cwd: PathBuf, args: Vec<String>, 
             Tool::Claude => ("CLAUDE_CONFIG_DIR", env.claude_config_dir.clone().unwrap_or_else(|| env.home.join(".claude"))),
             Tool::Codex => ("CODEX_HOME", env.codex_home.clone()),
             Tool::Antigravity => ("HOME", env.home.clone()),
+            Tool::Other(_) => anyhow::bail!("{} does not switch views in a shell", tool.display_name()),
         };
         if !record.spec.env.iter().any(|(name, _)| name == key) {
             record.spec.env.push((key.into(), value.to_string_lossy().into_owned()));
@@ -333,6 +334,8 @@ fn attach(spec: &mut SpawnSpec, path: &Path, record: &Record) -> Result<()> {
         ]),
         // agy runs no Kiln hook; `observe` records the conversation it holds open.
         Tool::Antigravity => {}
+        // No hook reports the conversation, so the record stays without one.
+        Tool::Other(_) => {}
     }
     spec.env.push((
         "KILN_AGENT_RECORD".into(),
@@ -350,7 +353,7 @@ pub fn resume(path: &Path) -> Result<SpawnSpec> {
         .context("conversation ID is not confirmed")?;
     ensure!(valid_id(id), "invalid conversation ID");
     if record.tool.has_accounts() && (record.tool != Tool::Antigravity || record.spec.env.iter().any(|(k, _)| k == "KILN_AGENT_PROFILE")) {
-        let key = match record.tool { Tool::Codex => "CODEX_HOME", Tool::Claude => "CLAUDE_CONFIG_DIR", Tool::Antigravity => "HOME" };
+        let key = match record.tool { Tool::Codex => "CODEX_HOME", Tool::Claude => "CLAUDE_CONFIG_DIR", Tool::Antigravity | Tool::Other(_) => "HOME" };
         ensure!(
             record
                 .spec
@@ -381,6 +384,7 @@ pub fn resume(path: &Path) -> Result<SpawnSpec> {
         ],
         Tool::Claude => vec!["--resume".into(), id.into()],
         Tool::Antigravity => vec!["--conversation".into(), id.into()],
+        Tool::Other(_) => anyhow::bail!("{} is not resumed in a terminal", record.tool.display_name()),
     };
     if record.tool == Tool::Codex
         && let Some(marketplace) = kiln_accounts::extensions::codex_chrome_override(&spec.env)
@@ -399,7 +403,8 @@ pub(super) fn reopen(path: &Path, accounts: &AccountManager) -> Result<SpawnSpec
     );
     accounts.validate_launch_environment(record.tool, &record.spec.env)?;
     let resume = record.conversation.as_deref().is_some_and(valid_id);
-    ensure!(resume || !record.request_started, "The previous request has no confirmed conversation ID");
+    // Another agent starts over in its folder; its own command reopens earlier conversations.
+    ensure!(resume || !record.request_started || matches!(record.tool, Tool::Other(_)), "The previous request has no confirmed conversation ID");
     launch_spec(path, &record, resume, None)
 }
 
@@ -503,9 +508,9 @@ pub fn run_request(
     let mut record = read(path)?;
     ensure!(record.generation == generation, "stale CLI launch");
     // This helper is a PTY child, never the UI thread. Probe the executable immediately before exec.
-    let version = probe(Path::new(
-        record.spec.program.as_ref().context("missing CLI binary")?,
-    ))?;
+    let program = Path::new(record.spec.program.as_ref().context("missing CLI binary")?);
+    // Kiln neither updates nor resumes the other agents, and their version formats vary.
+    let version = if matches!(record.tool, Tool::Other(_)) { String::new() } else { probe(program)? };
     let initial_mode = request_mode(&record, request.is_some(), resumed)?;
     let payload = if !initial_mode && let Some(request) = request {
         ensure!(
@@ -587,6 +592,9 @@ pub fn run_request(
         // agy takes the initial prompt as --prompt-interactive.
         if record.tool == Tool::Antigravity {
             cmd.arg("--prompt-interactive");
+        }
+        if let Tool::Other(agent) = record.tool {
+            cmd.args(agent.spec().request.with_context(|| format!("{} takes no request in a terminal", agent.spec().name))?);
         }
         cmd.arg(payload);
     }
@@ -966,6 +974,7 @@ fn index(t: Tool) -> usize {
         Tool::Claude => 0,
         Tool::Codex => 1,
         Tool::Antigravity => 2,
+        Tool::Other(_) => unreachable!("Kiln updates only its dedicated integrations"),
     }
 }
 impl Default for Updates {
@@ -1050,7 +1059,7 @@ impl Updates {
         self.automatic = automatic;
         if enabled || self.last.elapsed() > Duration::from_secs(6 * 3600) {
             self.last = Instant::now();
-            for tool in Tool::ALL {
+            for tool in Tool::NATIVE {
                 self.request(tool, automatic);
             }
         }
@@ -1086,7 +1095,7 @@ impl Updates {
             ui.add(egui::Label::new(egui::RichText::new(tr("재시작하면 진행 중인 응답이 중단됩니다. 대화 ID를 확인한 패널에만 적용됩니다.")).font(fonts::regular(12.0)).color(theme.text_dim)).wrap());
         }
         ui.add_space(6.0);
-        for tool in Tool::ALL {
+        for tool in Tool::NATIVE {
             let v = self.versions[index(tool)].clone();
             egui::Frame::new().fill(theme.bg_elevated).stroke(egui::Stroke::new(1.0, theme.border))
                 .corner_radius(10).inner_margin(14).show(ui, |ui| {
@@ -1094,10 +1103,11 @@ impl Updates {
                 ui.spacing_mut().item_spacing = egui::vec2(10.0, 8.0);
                 ui.horizontal_wrapped(|ui| {
                     let (rect, _) = ui.allocate_exact_size(egui::vec2(22.0, 22.0), egui::Sense::hover());
-                    let (icon, color) = match tool {
-                        Tool::Claude => (Icon::Claude, theme.orange),
-                        Tool::Codex => (Icon::Codex, theme.text),
-                        Tool::Antigravity => (Icon::Antigravity, theme.purple),
+                    let icon = tool.icon();
+                    let color = match tool {
+                        Tool::Claude => theme.orange,
+                        Tool::Antigravity => theme.purple,
+                        Tool::Codex | Tool::Other(_) => theme.text,
                     };
                     icons::paint(ui.painter(), rect.shrink(2.0), icon, color);
                     ui.label(egui::RichText::new(tool.display_name()).font(fonts::semibold(14.0)).color(theme.text));
@@ -1179,7 +1189,7 @@ fn latest_version(tool: Tool, offline: bool) -> Option<String> {
     let package = match tool {
         Tool::Codex => "@openai/codex",
         Tool::Claude => "@anthropic-ai/claude-code",
-        Tool::Antigravity => return Some(String::new()),
+        Tool::Antigravity | Tool::Other(_) => return Some(String::new()),
     };
     let mut cmd = Command::new("curl");
     kiln_common::process::hide_window(&mut cmd);
@@ -1436,7 +1446,7 @@ mod tests {
                             node.accesskit_node().role() == egui::accesskit::Role::Button
                         })
                         .collect::<Vec<_>>();
-                    assert_eq!(buttons.len(), Tool::ALL.len());
+                    assert_eq!(buttons.len(), Tool::NATIVE.len());
                     assert!(
                         buttons
                             .iter()
@@ -1794,7 +1804,7 @@ mod tests {
         let d = tempfile::tempdir().unwrap();
         let path = d.path().join("record.json");
         fs::write(d.path().join("initialized"), b"1").unwrap();
-        for tool in Tool::ALL {
+        for tool in Tool::NATIVE {
             let record = Record {
                 tool,
                 spec: SpawnSpec {
@@ -1802,7 +1812,7 @@ mod tests {
                     cwd: Some("/same directory".into()),
                     env: vec![
                         (
-                            match tool { Tool::Claude => "CLAUDE_CONFIG_DIR", Tool::Codex => "CODEX_HOME", Tool::Antigravity => "HOME" }.into(),
+                            match tool { Tool::Claude => "CLAUDE_CONFIG_DIR", Tool::Codex => "CODEX_HOME", _ => "HOME" }.into(),
                             d.path().to_string_lossy().into_owned(),
                         ),
                         ("KILN_AGENT_PROFILE".into(), "account-a".into()),

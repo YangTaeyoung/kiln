@@ -49,12 +49,7 @@ pub struct Rotator {
 }
 
 pub fn tool_for(process: &str) -> Option<Tool> {
-    match process {
-        "claude" => Some(Tool::Claude),
-        "codex" => Some(Tool::Codex),
-        "agy" => Some(Tool::Antigravity),
-        _ => None,
-    }
+    Tool::from_process(process)
 }
 
 fn is_shell(p: &str) -> bool {
@@ -118,7 +113,7 @@ impl Rotator {
         let ids: Vec<SessionId> = conn
             .infos
             .values()
-            .filter(|i| i.exited.is_none() && i.fg_process.as_deref().and_then(tool_for).is_some())
+            .filter(|i| i.exited.is_none() && i.fg_process.as_deref().and_then(tool_for).is_some_and(|tool| Tool::NATIVE.contains(&tool)))
             .map(|i| i.id)
             .collect();
         for id in ids {

@@ -131,7 +131,7 @@ fn agent_task_title(page_title: Option<&str>, conversation_title: String) -> Str
 }
 fn named_task_title(title: &str) -> bool {
     let title = title.trim();
-    !title.is_empty() && !kiln_accounts::Tool::ALL.iter().any(|tool| tool.display_name() == title || tool.program() == title)
+    !title.is_empty() && !kiln_accounts::Tool::every().any(|tool| tool.display_name() == title || tool.program() == title)
 }
 fn terminal_task_title(page_title: Option<&str>, info: &SessionInfo, card_title: &str) -> String {
     page_title.filter(|title| named_task_title(title))
@@ -192,7 +192,7 @@ pub(super) fn task_rows(ui:&mut egui::Ui,tasks:&[WorkspaceTask],selected:Option<
     for task in tasks.iter().take(if expanded {usize::MAX}else{3}) {
         let (rect,response)=ui.allocate_exact_size(vec2(ui.available_width(),40.0),Sense::click());
         let chosen=selected==Some(task.pane);
-        let agent_name=match task.agent {Some(kiln_accounts::Tool::Claude)=>"Claude Code",Some(kiln_accounts::Tool::Codex)=>"Codex",Some(kiln_accounts::Tool::Antigravity)=>"Antigravity",None=>""};
+        let agent_name=task.agent.map_or("",|tool|tool.display_name());
         let label=if agent_name.is_empty(){format!("{} · {}",task.title,task.phase.label())}else{format!("{} · {agent_name} · {}",task.title,task.phase.label())};
         response.widget_info(||egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel,true,chosen,&label));
         if chosen || response.hovered() {ui.painter().rect_filled(rect,4,if response.hovered(){theme.bg_hover}else{theme.bg_panel});}
@@ -414,7 +414,7 @@ mod agent_title_regression {
     use super::*;
     #[test]
     fn native_agent_rows_do_not_let_saved_brand_names_hide_the_current_title() {
-        for tool in kiln_accounts::Tool::ALL {
+        for tool in kiln_accounts::Tool::NATIVE {
             let mut info = SessionInfo {name: Some(tool.display_name().into()), title: "✳ 로그인 API 버그 수정".into(), ..Default::default()};
             let visible = super::super::ui::meaningful_title(&info.title, tool.program(), None).unwrap();
             for page in [None, Some(tool.display_name()), Some(tool.program()), Some("  ")] {

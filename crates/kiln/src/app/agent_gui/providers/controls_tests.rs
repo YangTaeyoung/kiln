@@ -12,7 +12,7 @@ fn configured(tool: Tool) -> Adapter {
             a.ingest(json!({"id":"models","result":{"data":[{"id":"m","model":"m","displayName":"M","supportedReasoningEfforts":[{"reasoningEffort":"low"},{"reasoningEffort":"ultra"}],"defaultReasoningEffort":"low","serviceTiers":[{"id":"priority","name":"Fast"}]}]}})).unwrap();
             a.ingest(json!({"id":"collaboration","result":{"data":[{"name":"Default","mode":"default"},{"name":"Plan","mode":"plan","reasoning_effort":"low"}]}})).unwrap();
         }
-        Tool::Antigravity => {
+        Tool::Antigravity | Tool::Other(_) => {
             a.ingest(json!({"id":"session","result":{"sessionId":"s","configOptions":[{"id":"thought_level","name":"Thought","category":"thought_level","type":"select","currentValue":"low","options":[{"group":"g","name":"Group","options":[{"value":"low","name":"Low"},{"value":"high","name":"High"}]}]}]}})).unwrap();
         }
     }

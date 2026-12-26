@@ -15088,5 +15088,30 @@
     "en": "Refresh List",
     "ja": "リストを更新",
     "zh-CN": "刷新列表"
+  },
+  "{name}에 로그인해야 합니다. 터미널에서 {login} 명령으로 로그인한 뒤 이 대화를 다시 시작하세요.": {
+    "en": "{name} needs you to sign in. Run {login} in a terminal, then restart this conversation.",
+    "ja": "{name} へのログインが必要です。ターミナルで {login} を実行してログインし、この会話を再起動してください。",
+    "zh-CN": "需要登录 {name}。请在终端中运行 {login} 登录，然后重新启动此对话。"
+  },
+  "{name}로 새 작업": {
+    "en": "New {name} task",
+    "ja": "{name} の新規タスク",
+    "zh-CN": "新建 {name} 任务"
+  },
+  "다른 에이전트": {
+    "en": "Other agents",
+    "ja": "その他のエージェント",
+    "zh-CN": "其他智能体"
+  },
+  "이 에이전트의 대화는 터미널로 전환할 수 없습니다.": {
+    "en": "This agent's conversation cannot be switched to a terminal.",
+    "ja": "このエージェントの会話はターミナルに切り替えられません。",
+    "zh-CN": "此智能体的对话无法切换到终端。"
+  },
+  "{name}이(가) 대화를 열지 못하고 종료되었습니다. 터미널에서 {login} 명령으로 설치와 로그인 상태를 확인한 뒤 다시 시작하세요.": {
+    "en": "{name} exited before it opened a conversation. Run {login} in a terminal to check its installation and login, then restart.",
+    "ja": "{name} は会話を開く前に終了しました。ターミナルで {login} を実行してインストールとログインの状態を確認し、再起動してください。",
+    "zh-CN": "{name} 在打开对话前已退出。请在终端中运行 {login} 检查安装和登录状态，然后重新启动。"
   }
 }

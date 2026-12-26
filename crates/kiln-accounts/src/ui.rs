@@ -41,6 +41,7 @@ fn tool_idx(tool: Tool) -> usize {
         Tool::Claude => 0,
         Tool::Codex => 1,
         Tool::Antigravity => 2,
+        Tool::Other(_) => unreachable!("only agents with accounts have a card"),
     }
 }
 
@@ -48,7 +49,7 @@ fn tool_idx(tool: Tool) -> usize {
 pub fn accounts_settings_ui(ui: &mut Ui, mgr: &AccountManager) -> Vec<AccountsEvent> {
     mgr.set_repaint_context(ui.ctx());
     mgr.refresh_login_status();
-    for tool in Tool::ALL.into_iter().filter(|tool| tool.has_accounts()) {
+    for tool in Tool::NATIVE.into_iter().filter(|tool| tool.has_accounts()) {
         ui.push_id(("kiln-accounts", tool.key()), |ui| tool_card(ui, mgr, tool));
     }
     mgr.drain_events()
@@ -73,12 +74,12 @@ fn card(ui: &mut Ui, body: impl FnOnce(&mut Ui)) {
 fn brand_mark(ui: &mut Ui, tool: Tool) {
     let t = Theme::current();
     let (rect, _) = ui.allocate_exact_size(vec2(32.0, 32.0), Sense::hover());
-    let (icon, color) = match tool {
-        Tool::Claude => (Icon::Claude, t.orange),
-        Tool::Codex => (Icon::Codex, t.text),
-        Tool::Antigravity => (Icon::Antigravity, t.purple),
+    let color = match tool {
+        Tool::Claude => t.orange,
+        Tool::Codex | Tool::Other(_) => t.text,
+        Tool::Antigravity => t.purple,
     };
-    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(24.0, 24.0)), icon, color);
+    icons::paint(ui.painter(), Rect::from_center_size(rect.center(), vec2(24.0, 24.0)), tool.icon(), color);
 }
 
 fn subtitle(tool: Tool) -> &'static str {
@@ -86,6 +87,7 @@ fn subtitle(tool: Tool) -> &'static str {
         Tool::Claude => kiln_common::i18n::tr("Anthropic 구독 계정"),
         Tool::Codex => kiln_common::i18n::tr("ChatGPT 구독 계정"),
         Tool::Antigravity => kiln_common::i18n::tr("Google 계정"),
+        Tool::Other(_) => "",
     }
 }
 
@@ -95,11 +97,7 @@ fn tool_card(ui: &mut Ui, mgr: &AccountManager, tool: Tool) {
     let profiles = mgr.profiles(tool);
     let active = mgr.active(tool);
     let refreshing = mgr.is_refreshing(tool);
-    let index = match tool {
-        Tool::Claude => 0,
-        Tool::Codex => 1,
-        Tool::Antigravity => 2,
-    };
+    let index = tool_idx(tool);
     let login_target = mgr.login_profile(tool).map(|p| p.id).or_else(|| mgr.ui_state().relogin.clone().filter(|(current, _)| *current == tool).map(|(_, id)| id));
     let feedback_target = mgr.ui_state().feedback_profile[index].clone().filter(|id| profiles.iter().any(|p| p.id == *id));
     let (busy, error, notice, live) = mgr.with_state(|s| {
@@ -123,9 +121,7 @@ fn tool_card(ui: &mut Ui, mgr: &AccountManager, tool: Tool) {
                 if refreshing {
                     ui.add(egui::Spinner::new().size(14.0).color(t.text_dim));
                 } else {
-                    let tip = match tool {
-                        Tool::Claude | Tool::Codex | Tool::Antigravity => kiln_common::i18n::tr("저장한 계정의 사용량 확인"),
-                    };
+                    let tip = kiln_common::i18n::tr("저장한 계정의 사용량 확인");
                     if widgets::icon_button(ui, Icon::Refresh, 26.0, false, tip).clicked() {
                         mgr.refresh_usage(tool);
                     }
@@ -1398,7 +1394,7 @@ mod tests {
                             for _ in 0..4 { harness.step(); }
                             let subtitle_rect = harness.get_by_label(subtitle(tool)).rect();
                             let refresh_label = match tool {
-                                Tool::Claude | Tool::Codex | Tool::Antigravity => kiln_common::i18n::tr("저장한 계정의 사용량 확인"),
+                                Tool::Claude | Tool::Codex | Tool::Antigravity | Tool::Other(_) => kiln_common::i18n::tr("저장한 계정의 사용량 확인"),
                             };
                             let refresh_rect = harness.get_by_label(refresh_label).rect();
                             assert!(harness.ctx.content_rect().contains_rect(refresh_rect), "{language:?}/{tool:?}: refresh overflow at {width}px / {scale}");
@@ -1423,7 +1419,7 @@ mod tests {
             // Clear unapplied deltas before assertions so failures can unwind normally.
             output.textures_delta.clear();
             for tool in Tool::ACCOUNTS {
-                let name = match tool { Tool::Claude => "claude", Tool::Codex => "codex", Tool::Antigravity => "antigravity" };
+                let name = tool.key();
                 let pixels = (24.0 * ctx.pixels_per_point()).ceil() as u32;
                 let texture = ctx.data(|data| data.get_temp::<egui::TextureHandle>(egui::Id::new(("bundled-mark", name, pixels))))
                     .expect("account header must use the shared embedded SVG, not a hand-drawn substitute");
@@ -1462,6 +1458,7 @@ mod tests {
                                 Tool::Claude => "https://claude.ai/oauth/authorize?client_id=fixture&redirect_uri=fixture&state=fixture",
                                 Tool::Codex => "https://auth.openai.com/oauth/authorize?client_id=fixture&redirect_uri=fixture&state=fixture",
                                 Tool::Antigravity => "https://accounts.google.com/o/oauth2/auth?client_id=fixture&redirect_uri=fixture",
+                                Tool::Other(_) => unreachable!(),
                             }.into()),
                             accepts_code: tool == Tool::Claude,
                         });

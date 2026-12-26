@@ -146,7 +146,7 @@ impl IsolatedLogin {
         match tool {
             Tool::Codex => { cmd.args(["login", "-c", "cli_auth_credentials_store=\"file\""]); }
             Tool::Claude => { cmd.args(["auth", "login", "--claudeai"]); }
-            Tool::Antigravity => {}
+            Tool::Antigravity | Tool::Other(_) => {}
         }
         // Keychain lookup uses HOME on macOS. Claude's documented config-dir
         // isolation is sufficient; changing HOME hides the user's login keychain.
@@ -201,6 +201,7 @@ impl IsolatedLogin {
                 let email = (self.env.antigravity_identity)(&secret)?;
                 (secret, None, Some(email))
             },
+            Tool::Other(_) => bail!("this agent signs in with its own command"),
         };
         Ok(LoginCredentials { secret, oauth, email })
     }
@@ -450,7 +451,7 @@ impl OutputScanner {
                     || lower.contains("enter the authorization code:")
                     || lower.contains("copy the code displayed in the browser and paste it below:")
             }
-            Tool::Codex => false,
+            Tool::Codex | Tool::Other(_) => false,
         };
         if asks_for_code && !control.code_submitted.load(Ordering::Relaxed) { status.accepts_code = true; }
         let delimiter = |c: char| c.is_whitespace() || c.is_control() || matches!(c, '\"' | '\'' | '<' | '>');
@@ -464,6 +465,7 @@ impl OutputScanner {
                 Tool::Codex => token.starts_with("https://auth.openai.com/oauth/authorize?"),
                 Tool::Claude => token.starts_with("https://claude.ai/oauth/authorize?") || token.starts_with("https://console.anthropic.com/oauth/authorize?") || token.starts_with("https://platform.claude.com/oauth/authorize?"),
                 Tool::Antigravity => token.starts_with("https://accounts.google.com/o/oauth2/auth?") || token.starts_with("https://accounts.google.com/o/oauth2/v2/auth?"),
+                Tool::Other(_) => false,
             };
             // Require complete OAuth parameters to avoid reopening a split URL.
             if valid && token.contains("state=") && token.contains("client_id=") && token.contains("redirect_uri=") {
