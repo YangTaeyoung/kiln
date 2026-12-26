@@ -2549,6 +2549,8 @@ impl KilnApp {
     #[doc(hidden)]
     pub fn debug_pending_launches(&self) -> usize { self.pending_creates.len() }
     #[doc(hidden)]
+    pub fn debug_cancelled_launches(&self) -> usize { self.cancelled_creates.len() }
+    #[doc(hidden)]
     #[doc(hidden)]
     pub fn debug_cli_fixture_update(&mut self,tool:kiln_accounts::Tool,binary:PathBuf) {self.settings.cli_restart_after_update=true;self.cli_updates.fixture_update(tool,binary);}
     #[doc(hidden)]

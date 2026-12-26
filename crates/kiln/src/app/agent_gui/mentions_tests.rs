@@ -325,7 +325,8 @@ fn path_mentions_selection_preserves_provider_native_path_and_only_explicit_send
             "{row:?} {editor:?}"
         );
         h.key_press(egui::Key::Enter);
-        h.run();
+        // The finished search may still request a repaint, so do not require idle frames.
+        h.run_steps(4);
         let quoted = serde_json::to_string(&file.to_str().unwrap().replace('\\', "/")).unwrap();
         let expected = format!("{}{quoted} ", if tool == Tool::Codex { "" } else { "@" });
         assert_eq!(h.state().composer.text, expected);
