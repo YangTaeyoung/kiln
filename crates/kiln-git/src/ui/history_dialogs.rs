@@ -1018,10 +1018,11 @@ impl HistoryReviewDialog {
         let title_text=match self.action {ReviewAction::Squash=>kiln_common::i18n::tr("커밋 스쿼시 검토"),ReviewAction::Drop=>kiln_common::i18n::tr("커밋 삭제 검토"),ReviewAction::CherryPick=>kiln_common::i18n::tr("체리픽 검토")};
         // egui places a dialog by its size in the previous frame. Measure new content in a pass
         // that is not shown; otherwise the dialog moves for several frames, or keeps the size of
-        // the dialog before it.
+        // the dialog before it. Measure it in the whole window: in egui's small default area the
+        // scrolling part comes out too short, and the dialog then grows while it is shown.
         let measure=std::mem::take(&mut self.unmeasured);
         if measure {ctx.request_discard("history review content");}
-        let area=egui::Modal::default_area(id).sizing_pass(measure);
+        let area=egui::Modal::default_area(id).default_size(ctx.content_rect().size()).sizing_pass(measure);
         modal_in(ctx,area,(ctx.content_rect().width()-64.0).clamp(240.0,660.0),|ui|{
             title(ui,title_text,None);
             if self.task.is_some(){ui.spinner();body_text(ui,kiln_common::i18n::tr("현재 브랜치와 원격 이력을 확인하고 있습니다. 아직 이력은 변경하지 않습니다."));return if footer(ui,kiln_common::i18n::tr("검토 중…"),ButtonKind::Primary,false).1 {DialogOutcome::Cancel}else{DialogOutcome::Open};}
@@ -1082,16 +1083,24 @@ mod guarded_review_tests {
     use egui_kittest::{Harness,kittest::Queryable};
     #[test]
     fn history_review_does_not_move_after_its_result_arrives() {
-        let review=HistoryReview{action:ReviewAction::Drop,branch:"main".into(),old_head:"a".repeat(40),commits:vec![ReviewCommit{sha:"b".repeat(40),subject:"First selected commit".into()}],affected_commits:vec![],message:String::new(),remote:Some(LeaseTarget{remote:"https://example.com/owner/repo.git".into(),branch:"refs/heads/main".into(),expected_oid:"a".repeat(40)}),default_status:DefaultStatus::DefaultBranch{branch:"main".into()},pushed:true};
+        for (action,button) in [(ReviewAction::Squash,"스쿼시"),(ReviewAction::Drop,"커밋 삭제"),(ReviewAction::CherryPick,"현재 브랜치에 체리픽")] {
+            for size in [[1180.0,560.0],[1280.0,800.0],[1600.0,1000.0]] {
+                for commits in [1,12] {review_stays_in_place(action,button,size,commits);}
+            }
+        }
+    }
+    fn review_stays_in_place(action:ReviewAction,button:&str,size:[f32;2],commits:usize) {
+        let case=format!("{button}, {size:?}, {commits} commits");
+        let review=HistoryReview{action,branch:"main".into(),old_head:"a".repeat(40),commits:(0..commits).map(|n|ReviewCommit{sha:format!("{n:040x}"),subject:format!("Selected commit {n}")}).collect(),affected_commits:vec![],message:"Combined change".into(),remote:Some(LeaseTarget{remote:"https://example.com/owner/repo.git".into(),branch:"refs/heads/main".into(),expected_oid:"a".repeat(40)}),default_status:DefaultStatus::DefaultBranch{branch:"main".into()},pushed:true};
         let (arrive,arrived)=std::sync::mpsc::channel::<()>();
         let mut arrived=Some(arrived);
         let mut dialog=None;
         let mut tall=8;
-        let mut h=Harness::builder().with_size([1180.0,560.0]).build_ui(|ui|{
+        let mut h=Harness::builder().with_size(size).build_ui(|ui|{
             if dialog.is_none() {
                 kiln_common::fonts::install(ui.ctx());Theme::current().apply(ui.ctx());
                 let (arrived,review)=(arrived.take().unwrap(),review.clone());
-                dialog=Some(HistoryReviewDialog::new(ReviewAction::Drop,Task::spawn(ui.ctx(),move||{let _=arrived.recv();Ok(review)})));
+                dialog=Some(HistoryReviewDialog::new(action,Task::spawn(ui.ctx(),move||{let _=arrived.recv();Ok(review)})));
                 return;
             }
             // A taller dialog was open before this one.
@@ -1102,17 +1111,18 @@ mod guarded_review_tests {
         assert!(h.query_by_label("검토 중…").is_some());
         arrive.send(()).unwrap();
         let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
-        while h.query_by_label("커밋 삭제").is_none() {
-            assert!(std::time::Instant::now()<deadline,"the result did not arrive");
+        while h.query_by_label(button).is_none() {
+            assert!(std::time::Instant::now()<deadline,"the result did not arrive: {case}");
             h.step();
             std::thread::sleep(std::time::Duration::from_millis(5));
         }
-        let place=|h:&Harness<'_>|["커밋 삭제 검토","취소","커밋 삭제"].map(|label|h.get_by_label(label).rect());
+        let place=|h:&Harness<'_>|["취소",button].map(|label|h.get_by_label(label).rect());
         let first=place(&h);
-        for frame in 1..8 {h.step();assert_eq!(place(&h),first,"moved in frame {frame}");}
+        for frame in 1..8 {h.step();assert_eq!(place(&h),first,"moved in frame {frame}: {case}");}
         // The title and the footer are equally far from the edges, so nothing is left empty.
-        let (above,below)=(first[0].top(),560.0-first[2].bottom());
-        assert!((above-below).abs()<2.0,"not centered: {above} above, {below} below");
+        let title=match action {ReviewAction::Squash=>"커밋 스쿼시 검토",ReviewAction::Drop=>"커밋 삭제 검토",ReviewAction::CherryPick=>"체리픽 검토"};
+        let (above,below)=(h.get_by_label(title).rect().top(),size[1]-first[1].bottom());
+        assert!((above-below).abs()<2.0,"not centered: {above} above, {below} below: {case}");
     }
     #[test]
     fn history_review_small_viewport_keeps_acknowledgement_and_actions_visible() {
