@@ -212,6 +212,17 @@ pub(super) fn can_handoff(transcript: &Transcript) -> bool {
     presentation::can_handoff(transcript, false)
 }
 
+/// Helpers of the native CLI, such as its MCP servers, may close shortly after it. Waits for them
+/// before another writer starts; a helper that keeps running still prevents the return.
+fn native_helpers_exited(group: &OwnedGroup) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while !group.handoff_children_exited() {
+        if TERMINATE.load(Ordering::Relaxed) || Instant::now() >= deadline { return false; }
+        std::thread::sleep(Duration::from_millis(15));
+    }
+    true
+}
+
 fn claim_command(journal: &mut Journal, q: &QueuedCommand) -> Result<bool> {
     if journal.transcript.commands.contains_key(&q.id) {
         return Ok(false);
@@ -769,7 +780,7 @@ pub(super) fn serve_status(id: &str) -> Result<i32> {
                     return Err(ShellExit(code).into());
                 }
                 if TERMINATE.load(Ordering::Relaxed) { return Ok(false); }
-                ensure!(group.handoff_children_exited(), "KILN_HANDOFF_HELPERS");
+                ensure!(native_helpers_exited(&group), "KILN_HANDOFF_HELPERS");
                 ensure!(config.shell.is_none() || journal.transcript.provider_session_id.is_some(), "KILN_HANDOFF_HISTORY");
             }
             let resume = resume_target(&journal.transcript)?;
@@ -1474,6 +1485,14 @@ mod subprocess_tests {
 
     #[test]
     fn inflight_handoff_waits_for_turn_and_native_exit_without_interrupt_or_prompt_replay() {
+        native_return("0.5");
+    }
+    #[test]
+    fn a_native_helper_that_keeps_running_prevents_the_return_and_is_never_signaled() {
+        native_return("60");
+    }
+    /// Runs a handoff in both directions. The native CLI leaves a helper for `helper_seconds`.
+    fn native_return(helper_seconds: &str) {
         use serde_json::json;
         let root = tempfile::tempdir().unwrap();
         let cwd = root.path().canonicalize().unwrap();
@@ -1487,7 +1506,7 @@ mod subprocess_tests {
             "message":{"role":kind,"content":[{"type":"text","text":text}],"stop_reason":if kind=="assistant" {Some("end_turn")} else {None}}
         });
         fs::write(&native_file, format!("{}\n{}\n", row("user", "u1", None, "existing task"), row("assistant", "a1", Some("u1"), "existing answer"))).unwrap();
-        let prefix = r#"import os,sys,json,time
+        let prefix = r#"import os,sys,json,time,subprocess
 root=os.environ['HANDOFF_ROOT']
 with open(root+'/launches','a') as log: log.write(json.dumps({'args':sys.argv[1:],'cwd':os.getcwd(),'home':os.environ.get('CLAUDE_CONFIG_DIR')})+'\n')
 if '-p' not in sys.argv:
@@ -1502,6 +1521,8 @@ if '-p' not in sys.argv:
  with open(os.environ['HANDOFF_NATIVE_FILE'],'a') as history:
   for kind,uid,parent,text in [('user','u2','a1','terminal follow-up'),('assistant','a2','u2','terminal answer')]:
    history.write(json.dumps({'type':kind,'uuid':uid,'parentUuid':parent,'sessionId':sid,'cwd':os.getcwd(),'message':{'role':kind,'content':[{'type':'text','text':text}],'stop_reason':'end_turn' if kind=='assistant' else None}})+'\n')
+ helper=subprocess.Popen(['/bin/sleep',os.environ['HANDOFF_HELPER_SECONDS']],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
+ with open(root+'/helper-pid','w') as f: f.write(str(helper.pid))
  sys.exit(0)
 "#;
         let provider = PROTOCOL_FIXTURE.replace("sid='fixture-session'", &format!("sid='{native_id}'"))
@@ -1515,6 +1536,7 @@ if '-p' not in sys.argv:
             ("CLAUDE_CONFIG_DIR".into(), namespace.to_string_lossy().into_owned()),
             ("HANDOFF_ROOT".into(), cwd.to_string_lossy().into_owned()),
             ("HANDOFF_NATIVE_FILE".into(), native_file.to_string_lossy().into_owned()),
+            ("HANDOFF_HELPER_SECONDS".into(), helper_seconds.into()),
         ];
         let dir = cwd.join("agent-gui").join(&config.descriptor.id);
         let mut worker = worker(&config, &cwd);
@@ -1529,7 +1551,8 @@ if '-p' not in sys.argv:
         send(&dir, &cancelled, Command::SetPresentation(Presentation::Terminal));
         wait_transcript(&dir, |t|t.return_requested);
         fs::write(cwd.join("finish-response"), b"finish naturally").unwrap();
-        let terminal = wait_transcript(&dir, |t|t.presentation == Presentation::Terminal && cwd.join("native-pid").exists());
+        let terminal = wait_transcript(&dir, |t|t.presentation == Presentation::Terminal
+            && fs::read_to_string(cwd.join("native-pid")).is_ok_and(|pid| !pid.is_empty()));
         let native_pid: i32 = fs::read_to_string(cwd.join("native-pid")).unwrap().parse().unwrap();
         assert!(alive(native_pid));
         assert!(worker.try_wait().unwrap().is_none());
@@ -1543,6 +1566,16 @@ if '-p' not in sys.argv:
         wait_transcript(&dir, |t|t.presentation == Presentation::Terminal && t.return_requested);
         assert!(alive(native_pid), "GUI tab must leave the native task running");
         fs::write(cwd.join("exit-native"), b"exit naturally").unwrap();
+        if helper_seconds == "60" {
+            let blocked = wait_transcript(&dir, |t|t.lifecycle == Lifecycle::Disconnected);
+            assert!(blocked.errors.iter().any(|error|error.contains("KILN_HANDOFF_HELPERS")), "{:?}", blocked.errors);
+            let helper: i32 = fs::read_to_string(cwd.join("helper-pid")).unwrap().parse().unwrap();
+            assert!(alive(helper), "the return must not signal a running helper");
+            assert_eq!(fs::read_to_string(cwd.join("launches")).unwrap().lines().count(), 2, "no GUI writer may start");
+            stop(&mut worker);
+            unsafe { libc::kill(helper, libc::SIGKILL); }
+            return;
+        }
         let resumed = wait_transcript(&dir, |t| t.presentation == Presentation::Gui && t.lifecycle == Lifecycle::Ready && t.generation != first.generation);
         assert_eq!(resumed.provider_session_id.as_deref(), Some(native_id));
         assert_eq!(resumed.entries.iter().filter(|entry|matches!(entry, Entry::Message(message) if message.text == "terminal follow-up")).count(), 1);

@@ -384,6 +384,7 @@ fn pump(
         std::thread::sleep(Duration::from_millis(20));
     }
 }
+#[track_caller]
 fn pump_ui(h: &mut Harness<'_, KilnApp>, mut ready: impl FnMut(&Harness<'_, KilnApp>) -> bool) {
     let until = Instant::now() + Duration::from_secs(20);
     loop {
@@ -393,7 +394,12 @@ fn pump_ui(h: &mut Harness<'_, KilnApp>, mut ready: impl FnMut(&Harness<'_, Kiln
         }
         assert!(
             Instant::now() < until,
-            "shell GUI timeout; focused session={:?}, terminal={:?}, draft={:?}",
+            "shell GUI timeout; labels={:?}, focused session={:?}, terminal={:?}, draft={:?}",
+            h.root()
+                .children_recursive()
+                .filter_map(|node| node.accesskit_node().label().or_else(|| node.accesskit_node().value()))
+                .filter(|label| !label.trim().is_empty())
+                .collect::<Vec<_>>(),
             h.state().debug_focused_session(),
             h.state().debug_focused_text(),
             h.state().debug_focused_agent_draft()
@@ -713,6 +719,7 @@ fn ordinary_agents_keep_parent_shell_background_jobs_identity_and_native_modes()
         std::thread::sleep(Duration::from_millis(20));
     }
     let native_id = state.provider_session_id.clone().unwrap();
+    fs::write(base.join("helper-seconds"), "0.5").unwrap();
     input(&daemon, session, "exit-native\r");
     pump_ui(&mut h, |h| {
         h.query_by_label("준비됨").is_some() && h.query_by_label("메시지").is_some()
@@ -888,6 +895,8 @@ if not structured:
  for line in sys.stdin:
   if line.strip()=='return-7':sys.exit(7)
   if line.strip()=='exit-native':
+   # Like an MCP server that closes only after its client is gone.
+   if (root/'helper-seconds').exists():subprocess.Popen(['/bin/sleep',(root/'helper-seconds').read_text()],stdin=subprocess.DEVNULL,stdout=subprocess.DEVNULL,stderr=subprocess.DEVNULL)
    if '--resume' in args or 'resume' in args or '--conversation' in args:append_pair('terminal follow-up '+tool,'terminal answer '+tool)
    sys.exit(0)
  sys.exit(0)
