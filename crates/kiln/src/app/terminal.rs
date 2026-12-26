@@ -10,25 +10,28 @@ use unicode_width::UnicodeWidthChar;
 
 const RESIZE_INTERVAL: std::time::Duration = std::time::Duration::from_millis(40);
 
-/// Sends a changed size 40 ms after it first differs from the last one sent. A moving divider
-/// therefore keeps updating the terminal, while a size that lasts only a few frames, as when a
-/// sheet opens and closes, never reaches it: Git Bash on Windows loses keys typed during a resize.
+/// Sends a changed size 40 ms after it first differs from the one the session has. A moving
+/// divider therefore keeps updating the terminal, while a size that lasts only a few frames, as
+/// when a sheet opens and closes, never reaches it: Git Bash on Windows loses keys typed during a
+/// resize.
 #[derive(Default)]
 struct ResizeCadence {
-    sent: Option<(u16, u16)>,
-    changed: Option<std::time::Instant>,
+    /// When the size first differed, and the last pass that drew it.
+    changed: Option<(std::time::Instant, u64)>,
 }
 
 impl ResizeCadence {
-    fn delay(&mut self, size: (u16, u16), now: std::time::Instant, first_attach: bool) -> std::time::Duration {
-        if !first_attach && self.sent.is_some_and(|sent| sent != size) {
-            let changed = *self.changed.get_or_insert(now);
-            let remaining = RESIZE_INTERVAL.saturating_sub(now.saturating_duration_since(changed));
-            if !remaining.is_zero() { return remaining; }
+    /// `attached` is the size last sent for the session, if it is attached.
+    fn delay(&mut self, attached: Option<(u16, u16)>, size: (u16, u16), now: std::time::Instant, pass: u64) -> std::time::Duration {
+        if attached.is_none_or(|sent| sent == size) {
+            self.changed = None;
+            return std::time::Duration::ZERO;
         }
-        self.sent = Some(size);
-        self.changed = None;
-        std::time::Duration::ZERO
+        // The wait starts over for a view that was hidden meanwhile.
+        let since = self.changed.filter(|(_, drawn)| pass <= drawn.saturating_add(1)).map_or(now, |(since, _)| since);
+        let remaining = RESIZE_INTERVAL.saturating_sub(now.saturating_duration_since(since));
+        self.changed = (!remaining.is_zero()).then_some((since, pass));
+        remaining
     }
 }
 
@@ -743,7 +746,7 @@ impl TermView {
         // 크기 변경을 모으는 동안에도 보이는 세션의 화면은 계속 받는다.
         conn.keep_attached(self.session);
         let now = std::time::Instant::now();
-        let delay = self.resize.delay((cols, rows), now, !conn.screens.contains_key(&self.session));
+        let delay = self.resize.delay(conn.attached_size(self.session), (cols, rows), now, ctx.cumulative_pass_nr());
         if delay.is_zero() {
             conn.attach(self.session, cols, rows);
         } else {
@@ -1397,55 +1400,61 @@ pub fn modifiers_none() -> Modifiers {
 mod tests {
     use super::*;
 
-    #[test]
-    fn continuous_resize_updates_the_pty_before_the_drag_stops() {
-        let start = std::time::Instant::now();
-        let mut cadence = ResizeCadence::default();
+    /// Draws one size per entry in consecutive passes and returns what the session received.
+    fn sent_sizes(cadence: &mut ResizeCadence, attached: &mut Option<(u16, u16)>, pass: &mut u64, draws: &[(u64, (u16, u16))]) -> Vec<(u64, (u16, u16))> {
+        static START: std::sync::LazyLock<std::time::Instant> = std::sync::LazyLock::new(std::time::Instant::now);
         let mut sent = Vec::new();
-        for step in 0..=100 {
-            let size = (80 + step, 24);
-            let at = start + std::time::Duration::from_millis(u64::from(step) * 8);
-            if cadence.delay(size, at, step == 0).is_zero() { sent.push((size, at)); }
+        for &(ms, size) in draws {
+            *pass += 1;
+            let now = *START + std::time::Duration::from_millis(ms);
+            if cadence.delay(*attached, size, now, *pass).is_zero() && *attached != Some(size) {
+                *attached = Some(size);
+                sent.push((ms, size));
+            }
         }
-        assert_eq!(sent.len(), 17, "a moving target still reaches the PTY");
-        assert_eq!(sent.first().unwrap().0, (80, 24));
-        // 40 ms from the first frame that differs, which is one 8 ms frame after the last update.
-        assert!(sent.windows(2).all(|pair| pair[1].1.duration_since(pair[0].1).as_millis() == 48));
-        // The pointer has stopped: the last grid follows without another change.
-        let end = start + std::time::Duration::from_millis(800);
-        let wait = cadence.delay((180, 24), end, false);
-        assert!(!wait.is_zero() && wait <= RESIZE_INTERVAL);
-        assert!(cadence.delay((180, 24), end + wait, false).is_zero());
-        assert_eq!(cadence.sent, Some((180, 24)));
+        sent
     }
 
     #[test]
-    fn resize_delivers_the_latest_grid_and_reattaches_without_delay() {
-        let start = std::time::Instant::now();
-        let at = |ms| start + std::time::Duration::from_millis(ms);
-        let ms = std::time::Duration::from_millis;
-        let mut cadence = ResizeCadence::default();
-        assert!(cadence.delay((80, 24), at(0), true).is_zero());
-        assert_eq!(cadence.delay((90, 30), at(500), false), ms(40));
-        assert_eq!(cadence.delay((100, 40), at(520), false), ms(20));
-        assert!(cadence.delay((100, 40), at(540), false).is_zero());
-        assert!(cadence.delay((100, 40), at(541), false).is_zero());
-        assert_eq!(cadence.delay((110, 40), at(542), false), ms(40));
-        assert!(cadence.delay((110, 40), at(543), true).is_zero());
+    fn continuous_resize_updates_the_pty_before_the_drag_stops() {
+        let (mut cadence, mut attached, mut pass) = (ResizeCadence::default(), None, 0);
+        let drag: Vec<_> = (0..=100).map(|step| (u64::from(step) * 8, (80 + step, 24))).collect();
+        let sent = sent_sizes(&mut cadence, &mut attached, &mut pass, &drag);
+        assert_eq!(sent.len(), 17, "a moving target still reaches the PTY");
+        assert_eq!(sent[0], (0, (80, 24)));
+        // 40 ms from the first frame that differs, which is one 8 ms frame after the last update.
+        assert!(sent.windows(2).all(|pair| pair[1].0 - pair[0].0 == 48));
+        // The pointer has stopped: the last grid follows without another change.
+        let sent = sent_sizes(&mut cadence, &mut attached, &mut pass, &[(808, (180, 24)), (816, (180, 24)), (824, (180, 24))]);
+        assert_eq!(sent, [(816, (180, 24))]);
+    }
+
+    #[test]
+    fn frames_slower_than_the_interval_still_deliver_the_size() {
+        let (mut cadence, mut attached, mut pass) = (ResizeCadence::default(), Some((80, 24)), 0);
+        let sent = sent_sizes(&mut cadence, &mut attached, &mut pass, &[(0, (81, 24)), (100, (82, 24)), (200, (83, 24)), (300, (83, 24))]);
+        assert_eq!(sent, [(100, (82, 24)), (300, (83, 24))]);
     }
 
     #[test]
     fn a_size_that_lasts_a_few_frames_never_reaches_the_pty() {
-        let start = std::time::Instant::now();
-        let at = |ms| start + std::time::Duration::from_millis(ms);
-        let mut cadence = ResizeCadence::default();
-        assert!(cadence.delay((104, 30), at(0), true).is_zero());
-        for opened in [1000, 1030, 2000] {
-            assert!(!cadence.delay((62, 30), at(opened), false).is_zero());
-            assert!(!cadence.delay((62, 30), at(opened + 16), false).is_zero());
-            assert!(cadence.delay((104, 30), at(opened + 24), false).is_zero());
-            assert_eq!(cadence.sent, Some((104, 30)));
+        let (full, narrow) = ((104, 30), (62, 30));
+        let (mut cadence, mut attached, mut pass) = (ResizeCadence::default(), None, 0);
+        assert_eq!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(0, full)]), [(0, full)]);
+        // Also right after attaching, before the first screen arrives.
+        for opened in [8, 1000, 1030] {
+            assert!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(opened, narrow), (opened + 16, narrow), (opened + 24, full)]).is_empty());
         }
+        // A new view of a session that is already attached.
+        let mut cadence = ResizeCadence::default();
+        assert!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(2000, narrow), (2016, full)]).is_empty());
+        // A view hidden while a change was pending returns with yet another size.
+        assert!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(3000, narrow)]).is_empty());
+        pass += 5;
+        assert!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(4000, (90, 30)), (4016, full)]).is_empty());
+        // Reattaching sends the size at once.
+        attached = None;
+        assert_eq!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(5000, narrow)]), [(5000, narrow)]);
     }
 
     #[test]
