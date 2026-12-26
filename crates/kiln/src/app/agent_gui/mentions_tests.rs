@@ -24,6 +24,8 @@ fn harness(pane: AgentPane, width: f32) -> Harness<'static, AgentPane> {
             }
             Theme::set_current("kiln-dark");
             Theme::current().apply(ui.ctx());
+            // The caret can ask for a repaint at any moment, and run() waits for idle frames.
+            ui.ctx().global_style_mut(|s| s.visuals.text_cursor.blink = false);
             pane.ui(ui);
         },
         pane,
