@@ -240,6 +240,10 @@ pub struct Transcript {
     pub return_requested: bool,
 }
 impl Transcript {
+    /// The agent works again, so the error of an earlier turn is out of date.
+    fn clear_turn_errors(&mut self) {
+        self.errors.retain(|error| !super::providers::is_turn_error(error));
+    }
     fn invalidate_pending(&mut self) {
         self.lifecycle = Lifecycle::Failed;
         self.requests.clear();
@@ -357,7 +361,13 @@ impl Transcript {
                     self.invalidate_pending();
                 }
             }
-            Event::Session(id) => self.provider_session_id = Some(id.clone()),
+            Event::Session(id) => {
+                self.provider_session_id = Some(id.clone());
+                // The agent opened the conversation, so an earlier refusal no longer applies.
+                self.errors.retain(|error| {
+                    !error.contains(super::providers::SIGN_IN_REQUIRED) && error != super::host::OUTPUT_CLOSED
+                });
+            }
             Event::Models { choices, selected } => {
                 if !choices.is_empty() {
                     self.models = choices.clone();
@@ -371,6 +381,9 @@ impl Transcript {
                 self.selected_mode = selected.clone();
             }
             Event::Message { message, append } => {
+                if message.role == Role::Assistant && !message.text.trim().is_empty() {
+                    self.clear_turn_errors();
+                }
                 if let Some(Entry::Message(current)) = self
                     .entries
                     .iter_mut()
@@ -386,6 +399,7 @@ impl Transcript {
                 }
             }
             Event::Tool(tool) => {
+                self.clear_turn_errors();
                 if let Some(Entry::Tool(current)) = self
                     .entries
                     .iter_mut()
@@ -546,6 +560,34 @@ mod tests {
         t.apply(&e(5,"a",Event::Error("KILN_HANDOFF_HISTORY".into())));
         t.apply(&e(6,"a",Event::Presentation{current:super::super::Presentation::Gui,return_requested:false}));
         assert_eq!(t.errors,["provider error","KILN_HANDOFF_HISTORY"]);
+    }
+    #[test]
+    fn recovery_clears_only_the_errors_it_makes_obsolete() {
+        use crate::app::agent_gui::{host::OUTPUT_CLOSED, providers::SIGN_IN_REQUIRED};
+        let message = |id: &str, role| Event::Message {
+            message: Message { id: id.into(), role, text: "text".into(), attachments: vec![] },
+            append: false,
+        };
+        let mut t = Transcript::default();
+        let mut sequence = 0;
+        let mut apply = |t: &mut Transcript, event| { sequence += 1; t.apply(&e(sequence, "a", event)); };
+        apply(&mut t, Event::Generation);
+        for error in ["storage failure", OUTPUT_CLOSED, SIGN_IN_REQUIRED] {
+            apply(&mut t, Event::Error(error.into()));
+        }
+        apply(&mut t, Event::Session("native".into()));
+        assert_eq!(t.errors, ["storage failure"]);
+        for error in [SIGN_IN_REQUIRED, "OpenCode: Rate limit reached"] {
+            apply(&mut t, Event::Error(error.into()));
+            // Neither the ready state after the failure nor the next question is a recovery.
+            apply(&mut t, Event::Lifecycle(Lifecycle::Ready));
+            apply(&mut t, message(&format!("question {error}"), Role::User));
+            let blank = Message { id: format!("blank {error}"), role: Role::Assistant, text: "\n".into(), attachments: vec![] };
+            apply(&mut t, Event::Message { message: blank, append: true });
+            assert_eq!(t.errors, ["storage failure", error]);
+            apply(&mut t, message(&format!("answer {error}"), Role::Assistant));
+            assert_eq!(t.errors, ["storage failure"]);
+        }
     }
     #[test]
     fn restoring_a_draft_cannot_submit_a_turn() {

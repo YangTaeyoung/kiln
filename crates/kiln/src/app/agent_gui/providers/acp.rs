@@ -2,6 +2,13 @@
 use super::*;
 /// Shown as sign-in instructions by the view, which knows the agent and the language.
 pub(in crate::app::agent_gui) const SIGN_IN_REQUIRED: &str = "KILN_AGENT_SIGN_IN";
+/// The error of one failed turn. The conversation itself stays usable.
+fn turn_error(agent: &str, reason: &str) -> String { format!("{agent}: {reason}") }
+/// Whether `error` ended only one turn, so that a later answer makes it obsolete.
+pub(in crate::app::agent_gui) fn is_turn_error(error: &str) -> bool {
+    error.contains(SIGN_IN_REQUIRED)
+        || kiln_common::agents::Agent::ALL.iter().any(|agent| error.starts_with(&turn_error(agent.spec().name, "")))
+}
 /// JSON-RPC error code of an agent that needs a login first.
 const AUTH_REQUIRED: i64 = -32000;
 pub(in crate::app::agent_gui) struct Acp {
@@ -658,7 +665,7 @@ impl Acp {
                     e.event(Event::Error(if error["code"] == AUTH_REQUIRED {
                         SIGN_IN_REQUIRED.into()
                     } else {
-                        format!("{}: {reason}", self.tool.display_name())
+                        turn_error(self.tool.display_name(), &reason)
                     }));
                     self.finish_turn(&mut e)?;
                     return Ok(e);

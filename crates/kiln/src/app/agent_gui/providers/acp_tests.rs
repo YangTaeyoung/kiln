@@ -98,3 +98,15 @@ fn a_failed_turn_is_reported_and_leaves_the_conversation_ready() {
     let refused = a.ingest(json!({"id":"prompt","error":{"code":-32000,"message":"Authentication required"}})).unwrap();
     assert!(refused.events.iter().any(|event| matches!(event, Event::Error(text) if text == SIGN_IN_REQUIRED)));
 }
+
+#[test]
+fn a_message_queued_during_a_turn_is_sent_when_that_turn_fails() {
+    let mut a = ready();
+    submit(&mut a);
+    let follow_up = Command::Submit { text: "follow-up".into(), attachments: vec![], model: None };
+    let queued = a.command(&follow_up, "fixture").unwrap();
+    assert!(!queued.writes.iter().any(|v| v["method"] == "session/prompt"));
+    let failed = a.ingest(json!({"id":"prompt","error":{"code":-32603,"message":"Rate limit reached"}})).unwrap();
+    assert!(failed.events.iter().any(|event| matches!(event, Event::Error(_))));
+    assert!(failed.writes.iter().any(|v| v["method"] == "session/prompt" && v["params"]["prompt"][0]["text"] == "follow-up"));
+}
