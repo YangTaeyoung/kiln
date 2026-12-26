@@ -21,9 +21,9 @@ struct ResizeCadence {
 }
 
 impl ResizeCadence {
-    /// `attached` is the size last sent for the session, if it is attached.
-    fn delay(&mut self, attached: Option<(u16, u16)>, size: (u16, u16), now: std::time::Instant, pass: u64) -> std::time::Duration {
-        if attached.is_none_or(|sent| sent == size) {
+    /// `known` is the size the session has, if it was attached before.
+    fn delay(&mut self, known: Option<(u16, u16)>, size: (u16, u16), now: std::time::Instant, pass: u64) -> std::time::Duration {
+        if known.is_none_or(|sent| sent == size) {
             self.changed = None;
             return std::time::Duration::ZERO;
         }
@@ -746,7 +746,7 @@ impl TermView {
         // 크기 변경을 모으는 동안에도 보이는 세션의 화면은 계속 받는다.
         conn.keep_attached(self.session);
         let now = std::time::Instant::now();
-        let delay = self.resize.delay(conn.attached_size(self.session), (cols, rows), now, ctx.cumulative_pass_nr());
+        let delay = self.resize.delay(conn.known_size(self.session), (cols, rows), now, ctx.cumulative_pass_nr());
         if delay.is_zero() {
             conn.attach(self.session, cols, rows);
         } else {
@@ -1452,9 +1452,16 @@ mod tests {
         assert!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(3000, narrow)]).is_empty());
         pass += 5;
         assert!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(4000, (90, 30)), (4016, full)]).is_empty());
-        // Reattaching sends the size at once.
-        attached = None;
-        assert_eq!(sent_sizes(&mut cadence, &mut attached, &mut pass, &[(5000, narrow)]), [(5000, narrow)]);
+    }
+
+    #[test]
+    fn a_detached_session_is_still_compared_with_its_last_screen() {
+        let mut conn = Conn::offline(egui::Context::default());
+        assert_eq!(conn.known_size(1), None, "a session without a screen attaches at once");
+        conn.screens.insert(1, Screen { cols: 104, rows: 30, ..Default::default() });
+        assert_eq!(conn.known_size(1), Some((104, 30)));
+        conn.attach(1, 90, 30);
+        assert_eq!(conn.known_size(1), Some((90, 30)), "the size sent last is newer than the screen");
     }
 
     #[test]

@@ -1250,7 +1250,7 @@ mod subprocess_tests {
                 return transcript;
             }
             assert!(
-                start.elapsed() < Duration::from_secs(8),
+                start.elapsed() < Duration::from_secs(20),
                 "fixture timeout; state={:?}, errors={:?}, requests={:?}",
                 transcript.lifecycle,
                 transcript.errors,

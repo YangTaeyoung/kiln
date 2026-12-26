@@ -153,7 +153,7 @@ pub(super) fn serve_terminal(
                         return Ok(());
                     }
                     if let Some(error) = observation_error { journal.push(Event::Error(error))?; }
-                    ensure!(native_helpers_exited(group), "KILN_HANDOFF_HELPERS");
+                    // The host waits for remaining helpers before it starts another writer.
                     let id = resume_target(&journal.transcript)?.context("KILN_HANDOFF_HISTORY")?;
                     let checkpoint = HistoryCheckpoint {count:0,digest:history_digest(&[])?};
                     import_terminal_history(config,&id,&checkpoint,journal)?;

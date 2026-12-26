@@ -728,6 +728,8 @@ fn ordinary_agents_keep_parent_shell_background_jobs_identity_and_native_modes()
         s.lifecycle == Lifecycle::Ready && s.presentation == Presentation::Gui
     });
     assert_eq!(state.provider_session_id.as_ref(), Some(&native_id));
+    assert!(!state.entries.is_empty(), "the terminal conversation comes along");
+    assert!(state.errors.is_empty(), "{:?}", state.errors);
     h.get_by_label("메시지").click();
     h.run_steps(2);
     let korean = "보존할 한글 초안  \n두 번째 줄";
