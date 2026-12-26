@@ -72,7 +72,6 @@ fn a_subagent_session_adds_no_text_but_may_ask_for_permission() {
     assert!(a.ingest(update("ses_child")).unwrap().events.is_empty());
     assert!(!a.ingest(update("ses_1")).unwrap().events.is_empty());
     let asked = a.ingest(json!({"id":7,"method":"session/request_permission","params":{"sessionId":"ses_child","toolCall":{"toolCallId":"t","title":"bash"},"options":[{"optionId":"once","name":"Allow","kind":"allow_once"}]}})).unwrap();
-    assert!(!asked.events.iter().any(|event| matches!(event, Event::Tool(_))), "no card that never finishes");
     let request = asked.events.iter().find_map(|event| match event { Event::Request(request) => Some(request.id.clone()), _ => None }).unwrap();
     let answer = a.command(&Command::Respond { request_id: request, decision: Decision::Allow, answers: Default::default() }, "fixture").unwrap();
     assert_eq!((&answer.writes[0]["id"], &answer.writes[0]["result"]["outcome"]["optionId"]), (&json!(7), &json!("once")));

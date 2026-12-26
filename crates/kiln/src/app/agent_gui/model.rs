@@ -381,7 +381,7 @@ impl Transcript {
                 self.selected_mode = selected.clone();
             }
             Event::Message { message, append } => {
-                if message.role == Role::Assistant {
+                if message.role == Role::Assistant && !message.text.trim().is_empty() {
                     self.clear_turn_errors();
                 }
                 if let Some(Entry::Message(current)) = self
@@ -582,6 +582,8 @@ mod tests {
             // Neither the ready state after the failure nor the next question is a recovery.
             apply(&mut t, Event::Lifecycle(Lifecycle::Ready));
             apply(&mut t, message(&format!("question {error}"), Role::User));
+            let blank = Message { id: format!("blank {error}"), role: Role::Assistant, text: "\n".into(), attachments: vec![] };
+            apply(&mut t, Event::Message { message: blank, append: true });
             assert_eq!(t.errors, ["storage failure", error]);
             apply(&mut t, message(&format!("answer {error}"), Role::Assistant));
             assert_eq!(t.errors, ["storage failure"]);

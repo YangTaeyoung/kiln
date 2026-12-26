@@ -45,7 +45,9 @@ pub fn settle(h: &mut Harness<'_, State>) {
     for _ in 0..800 {
         h.step();
         if !h.state_mut().view.is_busy() {
-            h.run_steps(3);
+            // A dialog needs up to four frames to reach its final size and position after its
+            // content arrives, and the content can arrive after the latest frame was drawn.
+            h.run_steps(6);
             if !h.state_mut().view.is_busy() {
                 return;
             }

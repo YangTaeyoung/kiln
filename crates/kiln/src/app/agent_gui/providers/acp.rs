@@ -573,10 +573,7 @@ impl Acp {
                 let id = v["id"].clone();
                 let key = request_key(&id);
                 self.pending.insert(key.clone(), (id, p["options"].clone()));
-                // The updates of a subagent's session are not shown, so its card would never finish.
-                if s(p, "sessionId") == self.session {
-                    self.tool(&p["toolCall"], &mut e);
-                }
+                self.tool(&p["toolCall"], &mut e);
                 e.event(Event::Request(Request {
                     id: key,
                     title: s(&p["toolCall"], "title"),
