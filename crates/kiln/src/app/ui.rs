@@ -34,11 +34,18 @@ fn split_choices(ui: &mut egui::Ui, pane: PaneId, dir: layout::Dir, actions: &mu
     widgets::divider(ui);
     presentation.ui(ui);
     let agents = launchable_agents(ui.ctx());
-    agent_rows(ui, "split-agents", |ui| for (tool, _) in agents {
-        if widgets::button_with(ui, Some(agent_icon(Some(tool))), tool.display_name(), ButtonKind::Ghost, true).clicked() {
-            actions.push(Action::SplitAgent(pane, dir, tool));
-            ui.close();
-        }
+    let view = *presentation;
+    agent_rows(ui, "split-agents", |ui| for (tool, gui) in agents {
+        ui.horizontal(|ui| {
+            if widgets::button_with(ui, Some(agent_icon(Some(tool))), tool.display_name(), ButtonKind::Ghost, true).clicked() {
+                actions.push(Action::SplitAgent(pane, dir, tool));
+                ui.close();
+            }
+            let note = terminal_note(view, gui);
+            if !note.is_empty() {
+                ui.label(RichText::new(note).size(11.).color(Theme::current().text_faint));
+            }
+        });
     });
 }
 
@@ -2264,6 +2271,35 @@ mod agent_surface_visual_tests {
         assert!(matches!(h.state().1, Some(Action::GuiAgent { tool: kiln_accounts::Tool::Other(Agent::OpenCode), .. })));
         assert_eq!(terminal_note(agent_gui::Presentation::Gui, false), kiln_common::i18n::tr("터미널"));
         assert_eq!(terminal_note(agent_gui::Presentation::Terminal, false), "");
+        agent_launch::test_installed::set(vec![]);
+    }
+    #[test]
+    fn split_menu_marks_the_agents_that_open_in_a_terminal() {
+        use kiln_common::agents::Agent;
+        let installed = [(Agent::OpenCode, true), (Agent::Aider, false)];
+        agent_launch::test_installed::set(installed.map(|(agent, gui)| agent_launch::Installed { agent, gui }).into());
+        for (presentation, notes) in [(agent_gui::Presentation::Gui, 1), (agent_gui::Presentation::Terminal, 0)] {
+            let mut initialized = false;
+            let mut h = Harness::builder().with_size(vec2(320., 640.)).wgpu().build_ui_state(
+                |ui, state: &mut (agent_gui::Presentation, Vec<Action>)| {
+                    if !initialized { kiln_common::fonts::install(ui.ctx()); initialized = true; return; }
+                    Theme::current().apply(ui.ctx());
+                    let button = ui.button("split");
+                    egui::Popup::menu(&button).show(|ui| split_choices(ui, 1, layout::Dir::Horizontal, &mut state.1, &mut state.0));
+                },
+                (presentation, vec![]),
+            );
+            h.run();
+            h.get_by_label("split").click();
+            h.run();
+            let row = h.get_by_label("Aider").rect();
+            let marks = h.query_all_by_label("터미널").filter(|mark| mark.rect().left() >= row.right() && row.y_range().contains(mark.rect().center().y)).count();
+            assert_eq!(marks, notes);
+            capture(&mut h, &format!("split-menu-{notes}"));
+            h.get_by_label("Aider").click();
+            h.run();
+            assert!(matches!(h.state().1[..], [Action::SplitAgent(1, _, kiln_accounts::Tool::Other(Agent::Aider))]));
+        }
         agent_launch::test_installed::set(vec![]);
     }
     #[test]

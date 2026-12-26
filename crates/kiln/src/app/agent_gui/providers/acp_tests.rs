@@ -72,6 +72,7 @@ fn a_subagent_session_adds_no_text_but_may_ask_for_permission() {
     assert!(a.ingest(update("ses_child")).unwrap().events.is_empty());
     assert!(!a.ingest(update("ses_1")).unwrap().events.is_empty());
     let asked = a.ingest(json!({"id":7,"method":"session/request_permission","params":{"sessionId":"ses_child","toolCall":{"toolCallId":"t","title":"bash"},"options":[{"optionId":"once","name":"Allow","kind":"allow_once"}]}})).unwrap();
+    assert!(!asked.events.iter().any(|event| matches!(event, Event::Tool(_))), "no card that never finishes");
     let request = asked.events.iter().find_map(|event| match event { Event::Request(request) => Some(request.id.clone()), _ => None }).unwrap();
     let answer = a.command(&Command::Respond { request_id: request, decision: Decision::Allow, answers: Default::default() }, "fixture").unwrap();
     assert_eq!((&answer.writes[0]["id"], &answer.writes[0]["result"]["outcome"]["optionId"]), (&json!(7), &json!("once")));
@@ -97,4 +98,16 @@ fn a_failed_turn_is_reported_and_leaves_the_conversation_ready() {
     assert!(submit(&mut a).writes.iter().any(|v| v["method"] == "session/prompt"));
     let refused = a.ingest(json!({"id":"prompt","error":{"code":-32000,"message":"Authentication required"}})).unwrap();
     assert!(refused.events.iter().any(|event| matches!(event, Event::Error(text) if text == SIGN_IN_REQUIRED)));
+}
+
+#[test]
+fn a_message_queued_during_a_turn_is_sent_when_that_turn_fails() {
+    let mut a = ready();
+    submit(&mut a);
+    let follow_up = Command::Submit { text: "follow-up".into(), attachments: vec![], model: None };
+    let queued = a.command(&follow_up, "fixture").unwrap();
+    assert!(!queued.writes.iter().any(|v| v["method"] == "session/prompt"));
+    let failed = a.ingest(json!({"id":"prompt","error":{"code":-32603,"message":"Rate limit reached"}})).unwrap();
+    assert!(failed.events.iter().any(|event| matches!(event, Event::Error(_))));
+    assert!(failed.writes.iter().any(|v| v["method"] == "session/prompt" && v["params"]["prompt"][0]["text"] == "follow-up"));
 }

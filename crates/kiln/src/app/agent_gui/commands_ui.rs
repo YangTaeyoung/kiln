@@ -166,10 +166,10 @@ impl AgentPane {
 
     fn command_errors_ui(&self, ui: &mut Ui) {
         if let Some(error) = &self.error {
-            ui.add(egui::Label::new(RichText::new(error).color(Theme::current().red)).wrap());
+            ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(Theme::current().red)).wrap());
         }
         if let Some(error) = self.transcript.errors.last() {
-            ui.add(egui::Label::new(RichText::new(error).color(Theme::current().red)).wrap());
+            ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(Theme::current().red)).wrap());
         }
     }
 

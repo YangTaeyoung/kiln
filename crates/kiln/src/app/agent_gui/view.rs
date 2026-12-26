@@ -325,6 +325,12 @@ impl AgentPane {
             kiln_common::trf!("{name}에 로그인해야 합니다. 터미널에서 {login} 명령으로 로그인한 뒤 이 대화를 다시 시작하세요.")
         })
     }
+    /// Internal error codes become instructions; other errors stay as reported.
+    pub(super) fn error_text(&self, error: &str) -> String {
+        self.sign_in_error(error)
+            .or_else(|| super::handoff_error(error).map(|text| kiln_common::i18n::tr(text).to_owned()))
+            .unwrap_or_else(|| bounded(error).to_owned())
+    }
     fn quiet_worker_error(&self, error: &str) -> bool {
         self.detached_shell && self.pending.is_none() && self.recovered.is_none()
             && error == "Agent worker is unavailable. Pending submissions are unconfirmed and will not be replayed."
@@ -925,8 +931,8 @@ impl AgentPane {
                 }}
                 let requests=self.transcript.requests.values().take(8).cloned().collect::<Vec<_>>();
                 for request in requests {self.request_ui(ui,&request);}
-                if let Some(error)=self.transcript.errors.last() && !self.quiet_worker_error(error) { let display = self.sign_in_error(error).or_else(||super::handoff_error(error).map(|text|kiln_common::i18n::tr(text).to_owned())).unwrap_or_else(||bounded(error).to_string()); ui.add(egui::Label::new(RichText::new(display).color(t.red)).wrap());}
-                if let Some(error)=&self.error && self.transcript.errors.last()!=Some(error) && !self.quiet_worker_error(error) {ui.add(egui::Label::new(RichText::new(bounded(error)).color(t.orange)).wrap());}
+                if let Some(error)=self.transcript.errors.last() && !self.quiet_worker_error(error) { ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(t.red)).wrap());}
+                if let Some(error)=&self.error && self.transcript.errors.last()!=Some(error) && !self.quiet_worker_error(error) {ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(t.orange)).wrap());}
                 if self.detached_shell {
                     ui.add(egui::Label::new(kiln_common::i18n::tr("에이전트가 종료되어 초안을 보존했습니다. TUI에서 원래 셸을 계속 사용할 수 있습니다.")).wrap());
                 } else if matches!(self.lifecycle(),Lifecycle::Failed|Lifecycle::Disconnected|Lifecycle::Stopped) {

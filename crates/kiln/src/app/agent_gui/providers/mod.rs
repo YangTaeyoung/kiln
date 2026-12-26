@@ -2,7 +2,7 @@
 mod native;
 use native::*;
 mod acp;
-pub(super) use acp::SIGN_IN_REQUIRED;
+pub(super) use acp::{SIGN_IN_REQUIRED, is_turn_error};
 mod claude;
 mod codex;
 use super::*;
