@@ -1,9 +1,12 @@
-//! Bundled UI, monospace and regional CJK fonts, with optional system symbol fallbacks.
+//! Bundled UI, monospace and regional CJK fonts, the user's chosen installed fonts,
+//! and optional system symbol fallbacks.
 
+use crate::font_catalog::{FaceRef, FontChoice};
 use crate::i18n::{self, Language};
 use egui::{FontData, FontDefinitions, FontFamily, FontId};
+use std::collections::HashMap;
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
+use std::sync::{Arc, Mutex, RwLock};
 
 pub const MEDIUM: &str = "medium";
 pub const SEMIBOLD: &str = "semibold";
@@ -95,14 +98,94 @@ fn scan_for(dir: &Path, depth: u32) -> Option<PathBuf> {
     }
 }
 
+/// Installed fonts placed before the bundled fonts. `None` keeps the bundled font.
+#[derive(Clone, Default, PartialEq, Debug)]
+pub struct Selection {
+    /// Proportional, `medium` and `semibold` families.
+    pub interface: Option<FontChoice>,
+    /// Monospace and `mono-bold` families.
+    pub terminal: Option<FontChoice>,
+}
+
+static SELECTION: RwLock<Selection> = RwLock::new(Selection { interface: None, terminal: None });
+static FILES: Mutex<Option<HashMap<PathBuf, &'static [u8]>>> = Mutex::new(None);
+
+/// Sets the installed fonts that [`install`] and `definitions(true)` use.
+pub fn set_selection(selection: Selection) {
+    *SELECTION.write().unwrap_or_else(|e| e.into_inner()) = selection;
+}
+
+pub fn selection() -> Selection {
+    SELECTION.read().unwrap_or_else(|e| e.into_inner()).clone()
+}
+
+/// Font file contents, read once per path for the life of the process.
+fn file_bytes(path: &Path) -> Option<&'static [u8]> {
+    let mut files = FILES.lock().unwrap_or_else(|e| e.into_inner());
+    let files = files.get_or_insert_with(HashMap::new);
+    if let Some(bytes) = files.get(path) {
+        return Some(bytes);
+    }
+    let bytes: &'static [u8] = Box::leak(std::fs::read(path).ok()?.into_boxed_slice());
+    files.insert(path.to_owned(), bytes);
+    Some(bytes)
+}
+
+/// Font data for a face that parses and draws text, or `None`.
+fn face_data(face: &FaceRef) -> Option<FontData> {
+    let bytes = file_bytes(&face.path)?;
+    if !crate::font_catalog::face_draws_text(bytes, face.index) {
+        return None;
+    }
+    let mut data = FontData::from_static(bytes);
+    data.index = face.index;
+    Some(data)
+}
+
+/// Names of the loaded faces of one choice, by weight.
+#[derive(Default)]
+struct Loaded {
+    regular: Option<String>,
+    medium: Option<String>,
+    semibold: Option<String>,
+    bold: Option<String>,
+}
+
+fn load_choice(defs: &mut FontDefinitions, prefix: &str, choice: Option<&FontChoice>) -> Loaded {
+    let Some(choice) = choice else { return Loaded::default() };
+    let mut load = |weight: &str, face: Option<&FaceRef>| {
+        let data = face_data(face?)?;
+        let name = format!("{prefix}-{weight}");
+        defs.font_data.insert(name.clone(), Arc::new(data));
+        Some(name)
+    };
+    let regular = load("regular", Some(&choice.regular));
+    if regular.is_none() {
+        return Loaded::default();
+    }
+    Loaded {
+        medium: load("medium", choice.medium.as_ref()),
+        semibold: load("semibold", choice.semibold.as_ref()),
+        bold: load("bold", choice.bold.as_ref()),
+        regular,
+    }
+}
+
 /// 글꼴 정의를 만든다. 가족: Proportional(Pretendard), `medium`, `semibold`, Monospace(JetBrains Mono), `mono-bold`.
 /// Each family includes bundled CJK coverage, even without system fonts.
+/// With `system_fallbacks`, the current [`Selection`] precedes the bundled fonts.
 pub fn definitions(system_fallbacks: bool) -> FontDefinitions {
     definitions_for_language(system_fallbacks, i18n::language())
 }
 
 /// Build fonts for an explicit language without changing the application language.
 pub fn definitions_for_language(system_fallbacks: bool, language: Language) -> FontDefinitions {
+    let selection = if system_fallbacks { selection() } else { Selection::default() };
+    definitions_with(system_fallbacks, language, &selection)
+}
+
+/// Build fonts for an explicit language and installed-font selection.
+pub fn definitions_with(system_fallbacks: bool, language: Language, selection: &Selection) -> FontDefinitions {
     let mut defs = FontDefinitions::default();
     let egui_fallbacks: Vec<String> = defs.families.get(&FontFamily::Proportional).cloned().unwrap_or_default();
     let mut put = |name: &str, bytes: &'static [u8]| {
@@ -121,6 +204,9 @@ pub fn definitions_for_language(system_fallbacks: bool, language: Language) -> F
     let mut cjk = FontData::from_static(CJK);
     cjk.index = cjk_index;
     defs.font_data.insert("cjk".into(), Arc::new(cjk));
+
+    let interface = load_choice(&mut defs, "user-interface", selection.interface.as_ref());
+    let terminal = load_choice(&mut defs, "user-terminal", selection.terminal.as_ref());
 
     let mut extra: Vec<String> = Vec::new();
     if system_fallbacks {
@@ -147,14 +233,27 @@ pub fn definitions_for_language(system_fallbacks: bool, language: Language) -> F
         v.extend(egui_fallbacks.iter().filter(|f| !v.contains(f)).cloned().collect::<Vec<_>>());
         v
     };
-    defs.families.insert(FontFamily::Proportional, chain(&["pretendard"]));
-    defs.families
-        .insert(FontFamily::Name(MEDIUM.into()), chain(&["pretendard-medium", "pretendard"]));
-    defs.families
-        .insert(FontFamily::Name(SEMIBOLD.into()), chain(&["pretendard-semibold", "pretendard"]));
-    defs.families.insert(FontFamily::Monospace, chain(&["jbm", "pretendard"]));
-    defs.families
-        .insert(FontFamily::Name(MONO_BOLD.into()), chain(&["jbm-bold", "jbm", "pretendard"]));
+    let with = |user: Option<&String>, bundled: &[&'static str]| -> Vec<String> {
+        let mut first: Vec<&str> = user.map(String::as_str).into_iter().collect();
+        first.extend_from_slice(bundled);
+        chain(&first)
+    };
+    let ui = &interface;
+    let term = &terminal;
+    defs.families.insert(FontFamily::Proportional, with(ui.regular.as_ref(), &["pretendard"]));
+    defs.families.insert(
+        FontFamily::Name(MEDIUM.into()),
+        with(ui.medium.as_ref().or(ui.regular.as_ref()), &["pretendard-medium", "pretendard"]),
+    );
+    defs.families.insert(
+        FontFamily::Name(SEMIBOLD.into()),
+        with(ui.semibold.as_ref().or(ui.bold.as_ref()).or(ui.regular.as_ref()), &["pretendard-semibold", "pretendard"]),
+    );
+    defs.families.insert(FontFamily::Monospace, with(term.regular.as_ref(), &["jbm", "pretendard"]));
+    defs.families.insert(
+        FontFamily::Name(MONO_BOLD.into()),
+        with(term.bold.as_ref().or(term.semibold.as_ref()).or(term.regular.as_ref()), &["jbm-bold", "jbm", "pretendard"]),
+    );
     defs
 }
 
@@ -241,6 +340,80 @@ mod tests {
             });
             output.textures_delta.clear();
         }
+    }
+}
+
+#[cfg(test)]
+mod selection_tests {
+    use super::*;
+
+    fn bundled(name: &str) -> FaceRef {
+        FaceRef { path: Path::new(env!("CARGO_MANIFEST_DIR")).join("fonts").join(name), index: 0 }
+    }
+
+    fn choice(family: &str, regular: FaceRef, bold: Option<FaceRef>) -> FontChoice {
+        FontChoice { family: family.into(), regular, medium: None, semibold: None, bold }
+    }
+
+    #[test]
+    fn chosen_fonts_lead_their_families_before_bundled_fonts() {
+        let selection = Selection {
+            interface: Some(choice("Mono UI", bundled("JetBrainsMono-Regular.ttf"), Some(bundled("JetBrainsMono-Bold.ttf")))),
+            terminal: Some(choice("Pretendard", bundled("Pretendard-Regular.otf"), None)),
+        };
+        let defs = definitions_with(false, Language::Korean, &selection);
+        let family = |f: FontFamily| defs.families[&f].clone();
+        assert_eq!(family(FontFamily::Proportional)[..2], ["user-interface-regular", "pretendard"]);
+        assert_eq!(family(FontFamily::Name(MEDIUM.into()))[..2], ["user-interface-regular", "pretendard-medium"]);
+        assert_eq!(family(FontFamily::Name(SEMIBOLD.into()))[..2], ["user-interface-bold", "pretendard-semibold"]);
+        assert_eq!(family(FontFamily::Monospace)[..2], ["user-terminal-regular", "jbm"]);
+        assert_eq!(family(FontFamily::Name(MONO_BOLD.into()))[..2], ["user-terminal-regular", "jbm-bold"]);
+        for f in defs.families.values() {
+            assert!(f.iter().any(|n| n == "cjk"));
+        }
+    }
+
+    #[test]
+    fn chosen_fonts_render_and_change_glyph_widths() {
+        let selection = Selection { interface: None, terminal: Some(choice("Pretendard", bundled("Pretendard-Regular.otf"), None)) };
+        let ctx = egui::Context::default();
+        ctx.set_fonts(definitions_with(false, Language::Korean, &selection));
+        let mut output = ctx.run_ui(Default::default(), |ui| {
+            ui.fonts_mut(|fonts| {
+                assert_ne!(fonts.glyph_width(&mono(16.0), 'i'), fonts.glyph_width(&mono(16.0), 'W'));
+                let galley = fonts.layout_no_wrap("한글 日本".into(), mono(16.0), egui::Color32::WHITE);
+                assert!(galley.num_vertices > 0);
+            });
+        });
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn unreadable_or_invalid_choices_keep_bundled_fonts() {
+        let dir = tempfile::tempdir().unwrap();
+        let broken = dir.path().join("broken.ttf");
+        std::fs::write(&broken, b"not a font").unwrap();
+        let selection = Selection {
+            interface: Some(choice("Missing", FaceRef { path: dir.path().join("missing.ttf"), index: 0 }, None)),
+            terminal: Some(choice("Broken", FaceRef { path: broken, index: 0 }, None)),
+        };
+        let defs = definitions_with(false, Language::Korean, &selection);
+        assert_eq!(defs.families[&FontFamily::Proportional][0], "pretendard");
+        assert_eq!(defs.families[&FontFamily::Monospace][0], "jbm");
+        assert!(!defs.font_data.keys().any(|k| k.starts_with("user-")));
+        let ctx = egui::Context::default();
+        ctx.set_fonts(defs);
+        let mut output = ctx.run_ui(Default::default(), |_| {});
+        output.textures_delta.clear();
+    }
+
+    #[test]
+    fn a_face_index_outside_the_file_keeps_bundled_fonts() {
+        let mut face = bundled("JetBrainsMono-Regular.ttf");
+        face.index = 3;
+        let selection = Selection { interface: None, terminal: Some(choice("JetBrains Mono", face, None)) };
+        let defs = definitions_with(false, Language::Korean, &selection);
+        assert_eq!(defs.families[&FontFamily::Monospace][0], "jbm");
     }
 }
 

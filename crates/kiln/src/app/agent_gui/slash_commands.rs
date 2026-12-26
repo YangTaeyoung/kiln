@@ -101,6 +101,20 @@ const AGY: &[Builtin] = commands![
     "skills", "스킬", Slash::Terminal;
 ];
 
+/// Agents without a dedicated integration advertise their own commands, which come first.
+const OTHER: &[Builtin] = commands![
+    "help", "명령 및 스킬", Slash::Catalog;
+    "model", "모델", Slash::Setting("model");
+    "effort", "추론 강도", Slash::Setting("thought_level");
+    "mode", "모드", Slash::Setting("mode");
+    "context", "컨텍스트", Slash::Context;
+    "copy", "응답 복사", Slash::Copy;
+    "diff", "변경 사항", Slash::Diff;
+    "tasks", "작업", Slash::Tasks;
+    "config", "대화 설정", Slash::Setting("");
+    "pwd", "작업 폴더", Slash::WorkingDirectory;
+];
+
 #[derive(Clone, Copy)]
 struct CatalogCommand {
     name: &'static str,
@@ -137,6 +151,7 @@ fn upstream_catalog(tool: Tool) -> &'static [CatalogCommand] {
         Tool::Codex => &CODEX,
         Tool::Claude => &CLAUDE,
         Tool::Antigravity => &AGY,
+        Tool::Other(_) => &[],
     }
 }
 
@@ -145,6 +160,7 @@ fn builtins(tool: Tool) -> &'static [Builtin] {
         Tool::Codex => CODEX,
         Tool::Claude => CLAUDE,
         Tool::Antigravity => AGY,
+        Tool::Other(_) => OTHER,
     }
 }
 
@@ -332,6 +348,7 @@ impl AgentPane {
         if tool != Tool::Codex
             && advertised.is_some_and(|entry| !entry.terminal_only)
             && (matches!(action, Slash::Terminal)
+                || matches!(tool, Tool::Other(_))
                 || (tool == Tool::Antigravity
                     && matches!(action, Slash::Skills | Slash::Setting(_))
                     && !arguments.is_empty()))
@@ -367,7 +384,7 @@ impl AgentPane {
             }
             Slash::Status | Slash::Context if arguments.is_empty() => {
                 panel = Some(SlashPanel::Status);
-                (tool != Tool::Antigravity).then_some(Command::Discover(Discovery::Context))
+                (!tool.speaks_acp()).then_some(Command::Discover(Discovery::Context))
             }
             Slash::WorkingDirectory if arguments.is_empty() => {
                 panel = Some(SlashPanel::WorkingDirectory);
@@ -443,7 +460,7 @@ impl AgentPane {
                     }
                     let option = self.transcript.controls.options.iter().find(|option| {
                         option.id == control
-                            || (tool == Tool::Antigravity
+                            || (tool.speaks_acp()
                                 && option.category.as_deref() == Some(control))
                     });
                     if let Some(option) = option.filter(|option| option.validate(&value).is_ok()) {
@@ -520,6 +537,11 @@ impl AgentPane {
                 None
             }
         };
+        // There is no terminal view of this conversation to finish the command in.
+        if matches!(tool, Tool::Other(_)) && matches!(panel, Some(SlashPanel::Terminal(_))) {
+            self.error = Some(tr("현재 대화에서 실행할 수 없습니다.").into());
+            return true;
+        }
         if let Some(command) = command {
             if let Err(error) = self.send(command) {
                 self.error = Some(error);
@@ -616,7 +638,7 @@ impl AgentPane {
             }
             SlashPanel::Skills => {}
             SlashPanel::Status => {
-                if self.descriptor.tool == Tool::Antigravity {
+                if self.descriptor.tool.speaks_acp() {
                     if let Some(context) = self.transcript.controls.status.get("context") {
                         ui.heading(tr("컨텍스트"));
                         for (key, value) in &context.fields {

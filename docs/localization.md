@@ -61,5 +61,18 @@ checks translated settings, persistence, unchanged PTYs/user text, and font-atla
 coordinates after language switching. The native AppKit click path still requires
 a macOS UI smoke test; headless tests do not prove menu presentation.
 
+## Installed fonts
+
+**Settings → Appearance → Interface Font** and **Settings → Terminal → Terminal Font**
+list families found in the user and system font folders
+([`font_catalog.rs`](../crates/kiln-common/src/font_catalog.rs)); the scan runs once in
+the background when a list is first opened. A choice saves the face file and collection
+index for each weight, so startup reads only those files. Each face is parsed before it
+is installed; a missing or unreadable face leaves the bundled font in place. Chosen
+faces precede the bundled fonts in each family, so regional CJK coverage and symbol
+fallbacks stay intact. Applying a choice reinstalls fonts and invalidates terminal glyph
+caches, like a language change. Tests use `definitions(false)` or
+`definitions_with`, which never read the saved choice.
+
 Font provenance and licensing: [bundled CJK fonts](../crates/kiln-common/fonts/README.md).
 Formatting reference: [Rust formatting](https://doc.rust-lang.org/std/fmt/).

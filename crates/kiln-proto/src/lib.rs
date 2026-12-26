@@ -12,6 +12,14 @@ pub const PROTO_VERSION: u32 = 7;
 pub const MAX_SAVED_SCROLLBACK_BYTES: usize = 32 * 1024;
 pub const MAX_FRAME: usize = 64 * 1024 * 1024;
 
+/// Foreground process names of the coding agents Kiln recognizes. The daemon knows them only
+/// by name; `kiln_accounts::Tool` describes the agents themselves.
+pub const AGENT_PROCESSES: &[&str] = &[
+    "claude", "codex", "agy", "opencode", "gemini", "copilot", "cursor-agent", "qwen", "kimi", "goose",
+    "kiro-cli", "kiro-cli-chat", "cline", "kilo", "droid", "auggie", "grok", "qodercli", "junie", "vibe",
+    "hermes", "pi", "amp", "crush", "aider", "openhands",
+];
+
 pub type SessionId = u64;
 
 /// Terminal defaults reported to applications through OSC color queries.

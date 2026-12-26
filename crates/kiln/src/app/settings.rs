@@ -112,7 +112,7 @@ impl SettingsUi {
                     ui.set_width((content.width() - 64.0).max(200.0));
                     match self.section {
                         0 => appearance(ui, s, &mut acts),
-                        1 => terminal(ui, s),
+                        1 => terminal(ui, s, &mut acts),
                         2 => behavior(ui, s),
                         3 => {accounts_page(ui, accounts, &mut acts, &mut close); cli.ui(ui, s);},
                         _ => about_page(ui, about, &mut acts),
@@ -231,6 +231,10 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings, acts: &mut Vec<Action>) {
     }
     ui.add_space(18.0);
     widgets::group(ui, kiln_common::i18n::tr("화면"), |ui| {
+        widgets::setting_row(ui, kiln_common::i18n::tr("인터페이스 글꼴"), kiln_common::i18n::tr("메뉴, 버튼, 목록과 대화에 쓰입니다"), |ui| {
+            if font_picker(ui, "interface-font", kiln_common::i18n::tr("인터페이스 글꼴"), &mut s.interface_font, "Pretendard", false) { acts.push(Action::ApplyFonts); }
+        });
+        widgets::divider(ui);
         widgets::setting_row(ui, kiln_common::i18n::tr("UI 크기"), kiln_common::i18n::tr("창 전체의 글자와 여백 비율"), |ui| {
             let mut v = (s.ui_scale * 100.0).round() as i32;
             let before = v;
@@ -251,7 +255,7 @@ fn appearance(ui: &mut egui::Ui, s: &mut Settings, acts: &mut Vec<Action>) {
     });
 }
 
-fn terminal(ui: &mut egui::Ui, s: &mut Settings) {
+fn terminal(ui: &mut egui::Ui, s: &mut Settings, acts: &mut Vec<Action>) {
     let t = Theme::current();
     // 미리보기.
     let fid = fonts::mono(s.font_size);
@@ -278,6 +282,10 @@ fn terminal(ui: &mut egui::Ui, s: &mut Settings) {
     }
     ui.add_space(16.0);
     widgets::group(ui, kiln_common::i18n::tr("글꼴"), |ui| {
+        widgets::setting_row(ui, kiln_common::i18n::tr("터미널 글꼴"), kiln_common::i18n::tr("터미널, 에디터와 코드에 쓰입니다"), |ui| {
+            if font_picker(ui, "terminal-font", kiln_common::i18n::tr("터미널 글꼴"), &mut s.terminal_font, "JetBrains Mono", true) { acts.push(Action::ApplyFonts); }
+        });
+        widgets::divider(ui);
         widgets::setting_row(ui, kiln_common::i18n::tr("글꼴 크기"), &kiln_common::trf!("{} / {} 로도 바꿀 수 있습니다",super::keymap::app_shortcut("⌘="),super::keymap::app_shortcut("⌘-")), |ui| {
             ui.add(egui::Slider::new(&mut s.font_size, 9.0..=24.0).step_by(0.5).suffix(" pt"));
         });
@@ -306,6 +314,79 @@ fn terminal(ui: &mut egui::Ui, s: &mut Settings) {
             ui.add(egui::TextEdit::singleline(&mut s.shell).hint_text(example).desired_width(200.0));
         });
     });
+}
+
+/// A name the family gives itself in Korean, Japanese or Chinese script.
+fn native_alias(family: &kiln_common::font_catalog::InstalledFamily) -> Option<&str> {
+    let cjk = |c: char| matches!(c as u32, 0x1100..=0x11FF | 0x3040..=0x30FF | 0x3130..=0x318F | 0x4E00..=0x9FFF | 0xAC00..=0xD7AF);
+    family.aliases.iter().map(String::as_str).find(|alias| alias.chars().any(cjk))
+}
+
+/// Searchable list of installed font families with the bundled font first.
+/// Returns true when the choice changed. `monospace` starts the list filtered to fixed-width families.
+fn font_picker(ui: &mut egui::Ui, salt: &str, label: &str, current: &mut Option<kiln_common::font_catalog::FontChoice>, bundled: &str, monospace: bool) -> bool {
+    use kiln_common::font_catalog;
+    let t = Theme::current();
+    let default_label = kiln_common::trf!("기본 ({bundled})");
+    let state_id = ui.id().with((salt, "font-picker"));
+    let mut changed = false;
+    let popup = egui::ComboBox::from_id_salt(salt)
+        .selected_text(current.as_ref().map_or(default_label.clone(), |c| c.family.clone()))
+        .width(220.0)
+        .height(360.0)
+        .close_behavior(egui::PopupCloseBehavior::CloseOnClickOutside)
+        .show_ui(ui, |ui| {
+            ui.set_min_width(280.0);
+            let (mut query, mut focused, mut mono_only) = ui.data(|d| d.get_temp::<(String, bool, bool)>(state_id)).unwrap_or((String::new(), false, monospace));
+            let search = ui.add(egui::TextEdit::singleline(&mut query).hint_text(kiln_common::i18n::tr("글꼴 검색")).desired_width(f32::INFINITY));
+            ui.ctx().accesskit_node_builder(search.id, |node| node.set_label(kiln_common::i18n::tr("글꼴 검색")));
+            if !focused { search.request_focus(); focused = true; }
+            if monospace {
+                ui.checkbox(&mut mono_only, kiln_common::i18n::tr("고정폭 글꼴만 표시"));
+            }
+            ui.separator();
+            if ui.selectable_label(current.is_none(), &default_label).clicked() {
+                changed = current.take().is_some();
+                ui.close();
+            }
+            match font_catalog::installed_families(ui.ctx()) {
+                None => {
+                    ui.horizontal(|ui| { ui.spinner(); ui.label(RichText::new(kiln_common::i18n::tr("설치된 글꼴을 찾는 중…")).color(t.text_dim)); });
+                }
+                Some(families) => {
+                    let list = font_catalog::filter(&families, &query, monospace && mono_only);
+                    if list.is_empty() {
+                        ui.label(RichText::new(kiln_common::i18n::tr("일치하는 글꼴이 없습니다")).color(t.text_dim));
+                    }
+                    let row = ui.spacing().interact_size.y;
+                    egui::ScrollArea::vertical().id_salt((salt, "families")).max_height(260.0).auto_shrink([false, true]).show_rows(ui, row, list.len(), |ui, range| {
+                        for family in &list[range] {
+                            let selected = current.as_ref().is_some_and(|c| c.family == family.name);
+                            let label = match native_alias(family) { Some(alias) => format!("{} · {alias}", family.name), None => family.name.clone() };
+                            if ui.selectable_label(selected, label).clicked() {
+                                let choice = family.choice();
+                                changed = current.as_ref() != Some(&choice);
+                                *current = Some(choice);
+                                ui.close();
+                            }
+                        }
+                    });
+                    ui.separator();
+                    ui.horizontal(|ui| {
+                        ui.label(RichText::new(kiln_common::trf!("글꼴 {}개", list.len())).size(11.5).color(t.text_faint));
+                        ui.with_layout(egui::Layout::right_to_left(egui::Align::Center), |ui| {
+                            if ui.small_button(kiln_common::i18n::tr("목록 새로 고침")).clicked() { font_catalog::rescan_installed_families(); }
+                        });
+                    });
+                }
+            }
+            ui.data_mut(|d| d.insert_temp(state_id, (query, focused, mono_only)));
+        });
+    ui.ctx().accesskit_node_builder(popup.response.id, |node| node.set_label(label));
+    if popup.inner.is_none() {
+        ui.data_mut(|d| d.remove::<(String, bool, bool)>(state_id));
+    }
+    changed
 }
 
 fn behavior(ui: &mut egui::Ui, s: &mut Settings) {
@@ -422,6 +503,93 @@ mod custom_theme_tests {
 }
 
 #[cfg(test)]
+mod font_picker_tests {
+    use super::*;
+    use egui_kittest::{Harness, kittest::Queryable};
+
+    fn bundled_families() -> (tempfile::TempDir, Vec<kiln_common::font_catalog::InstalledFamily>) {
+        let dir = tempfile::tempdir().unwrap();
+        let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../kiln-common/fonts");
+        for name in ["Pretendard-Regular.otf", "Pretendard-SemiBold.otf", "JetBrainsMono-Regular.ttf", "JetBrainsMono-Bold.ttf"] {
+            std::fs::copy(fonts.join(name), dir.path().join(name)).unwrap();
+        }
+        let families = kiln_common::font_catalog::scan(&[dir.path().to_path_buf()]);
+        (dir, families)
+    }
+
+    #[test]
+    fn interface_and_terminal_fonts_are_picked_from_searchable_installed_lists() {
+        let (_dir, families) = bundled_families();
+        kiln_common::font_catalog::set_installed_families(families);
+        let mut initialized = false;
+        let mut h = Harness::builder().with_size([700.0, 900.0]).build_ui_state(|ui, state: &mut (Settings, Vec<Action>)| {
+            if !initialized { fonts::install(ui.ctx()); Theme::current().apply(ui.ctx()); initialized = true; return; }
+            egui::ScrollArea::vertical().show(ui, |ui| {
+                appearance(ui, &mut state.0, &mut state.1);
+                terminal(ui, &mut state.0, &mut state.1);
+            });
+        }, (Settings::default(), Vec::new()));
+        h.run_steps(3);
+
+        assert_eq!(h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "터미널 글꼴").value().as_deref(), Some("기본 (JetBrains Mono)"));
+        h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "터미널 글꼴").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("JetBrains Mono").is_some());
+        assert!(h.query_by_label("Pretendard").is_none(), "terminal list starts with fixed-width families");
+        h.get_by_label("고정폭 글꼴만 표시").click();
+        h.run_steps(2);
+        assert!(h.query_by_label("Pretendard").is_some());
+        h.get_by_label("글꼴 검색").focus();
+        h.run_steps(1);
+        h.get_by_label("글꼴 검색").type_text("jet");
+        h.run_steps(2);
+        assert!(h.query_by_label("Pretendard").is_none());
+        h.get_by_label("JetBrains Mono").click();
+        h.run_steps(3);
+        let terminal = h.state().0.terminal_font.clone().unwrap();
+        assert_eq!(terminal.family, "JetBrains Mono");
+        assert!(terminal.bold.unwrap().path.ends_with("JetBrainsMono-Bold.ttf"));
+        assert_eq!(h.state().1.iter().filter(|a| matches!(a, Action::ApplyFonts)).count(), 1);
+        assert!(h.query_by_label("글꼴 검색").is_none(), "choosing a family closes the list");
+
+        h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "인터페이스 글꼴").click();
+        h.run_steps(3);
+        assert!(h.query_by_label("고정폭 글꼴만 표시").is_none());
+        assert!(h.get_by_label("글꼴 검색").is_focused(), "opening the list focuses its search field");
+        h.get_by_label("글꼴 검색").type_text("pre");
+        h.run_steps(2);
+        h.get_by_label("Pretendard").click();
+        h.run_steps(3);
+        let interface = h.state().0.interface_font.clone().unwrap();
+        assert_eq!(interface.family, "Pretendard");
+        assert!(interface.semibold.unwrap().path.ends_with("Pretendard-SemiBold.otf"));
+        assert_eq!(h.state().0.terminal_font.as_ref().unwrap().family, "JetBrains Mono");
+
+        assert_eq!(h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "인터페이스 글꼴").value().as_deref(), Some("Pretendard"));
+        h.get_by_role_and_label(egui::accesskit::Role::ComboBox, "인터페이스 글꼴").click();
+        h.run_steps(3);
+        h.get_by_label("기본 (Pretendard)").click();
+        h.run_steps(3);
+        assert_eq!(h.state().0.interface_font, None);
+        assert_eq!(h.state().1.iter().filter(|a| matches!(a, Action::ApplyFonts)).count(), 3);
+    }
+
+    #[test]
+    fn saved_font_choices_survive_a_settings_round_trip() {
+        let (_dir, families) = bundled_families();
+        let settings = Settings { interface_font: Some(families[1].choice()), terminal_font: Some(families[0].choice()), ..Default::default() };
+        let json = serde_json::to_string(&settings).unwrap();
+        let restored: Settings = serde_json::from_str(&json).unwrap();
+        assert_eq!(restored.interface_font, settings.interface_font);
+        assert_eq!(restored.terminal_font, settings.terminal_font);
+        let old: Settings = serde_json::from_str(r#"{"font_size":14.0}"#).unwrap();
+        assert_eq!((old.interface_font, old.terminal_font), (None, None));
+        let selection = restored.font_selection();
+        assert_eq!(selection.terminal.unwrap().family, "JetBrains Mono");
+    }
+}
+
+#[cfg(test)]
 mod keybinding_layout_tests {
     use super::*;
     use egui_kittest::{Harness,kittest::Queryable};
@@ -473,7 +641,7 @@ mod typography_tests {
         let mut settings=Settings{font_size:24.0,line_height:1.4,..Default::default()};
         let input=egui::RawInput{screen_rect:Some(egui::Rect::from_min_size(egui::Pos2::ZERO,vec2(720.0/1.3,440.0/1.3))),..Default::default()};
         let mut output=ctx.run_ui(input,|ui| {
-            egui::ScrollArea::vertical().show(ui,|ui|terminal(ui,&mut settings));
+            egui::ScrollArea::vertical().show(ui,|ui|terminal(ui,&mut settings,&mut Vec::new()));
         });
         let mut checked=false;
         for clipped in &output.shapes {

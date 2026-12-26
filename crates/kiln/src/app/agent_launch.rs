@@ -1,4 +1,6 @@
 //! Keep long requests out of the terminal line discipline and shell history.
+use kiln_accounts::Tool;
+use kiln_common::agents::Agent;
 use std::{fs,io::Write,path::{Path,PathBuf},sync::atomic::{AtomicU64,Ordering}};
 
 pub const MAX_REQUEST_CHARS:usize=32_000;
@@ -23,19 +25,124 @@ fn runtime_path(inherited: &std::ffi::OsStr, extra: &[PathBuf]) -> anyhow::Resul
     for dir in extra { if dir.is_dir() && !dirs.contains(dir) {dirs.push(dir.clone());} }
     Ok(std::env::join_paths(dirs)?)
 }
+/// Where the installers of the agents without a dedicated integration put their executables,
+/// for an app started without the user's shell `PATH`.
+fn agent_dirs()->Vec<PathBuf>{
+    let mut dirs=runtime_dirs();
+    let Some(home)=kiln_common::paths::home() else {return dirs};
+    dirs.extend([".opencode/bin",".bun/bin",".cargo/bin",".npm-global/bin",".volta/bin",".grok/bin",".amp/bin",".local/share/pnpm","Library/pnpm"].map(|dir|home.join(dir)));
+    let mut nodes=fs::read_dir(home.join(".nvm/versions/node")).into_iter().flatten().flatten().map(|entry|entry.path().join("bin")).collect::<Vec<_>>();
+    let version=|path:&PathBuf|path.parent().and_then(Path::file_name).map(|name|name.to_string_lossy().trim_start_matches('v').split('.').map(|part|part.parse().unwrap_or(0)).collect::<Vec<u32>>());
+    nodes.sort_by_key(|path|std::cmp::Reverse(version(path)));
+    dirs.extend(nodes);
+    dirs
+}
+/// `goose` is also the name of a widely installed database migration tool.
+fn other_goose(binary:&Path)->bool{
+    let mut command=std::process::Command::new(binary);
+    kiln_common::process::hide_window(&mut command);
+    command.arg("--version");
+    super::agent_runtime::bounded(command,std::time::Duration::from_secs(5)).is_ok_and(|output|String::from_utf8_lossy(&output).contains("goose version:"))
+}
+fn agent_in(name:&str,dirs:&[PathBuf])->Option<PathBuf>{
+    dirs.iter().filter_map(|dir|kiln_common::paths::find_executable_in(name,std::slice::from_ref(dir))).find(|binary|name!="goose"||!other_goose(binary))
+}
+fn search_dirs()->Vec<PathBuf>{
+    let mut dirs=std::env::var_os("PATH").map(|path|std::env::split_paths(&path).collect::<Vec<_>>()).unwrap_or_default();
+    dirs.extend(agent_dirs());
+    let mut seen=std::collections::HashSet::new();
+    dirs.retain(|dir|seen.insert(dir.clone()));
+    dirs
+}
+/// The executable of an agent's CLI.
+pub(super) fn cli(tool:Tool)->Option<PathBuf>{
+    match tool {Tool::Other(agent)=>agent_in(agent.spec().program,&search_dirs()),_=>executable(tool.program())}
+}
+/// The name of the executable that serves the conversation GUI.
+pub(super) fn gui_program(tool:Tool)->&'static str{
+    match tool {Tool::Other(agent)=>agent.spec().acp.as_ref().and_then(|acp|acp.program).unwrap_or(agent.spec().program),_=>tool.program()}
+}
+pub(super) fn gui_executable(tool:Tool)->Option<PathBuf>{
+    match tool {Tool::Other(_)=>agent_in(gui_program(tool),&search_dirs()),_=>executable(tool.program())}
+}
+/// Whether a launch opens in the conversation GUI, given the preferred view. An agent that
+/// cannot be shown in one of the two opens in the other.
+pub(super) fn opens_gui(tool:Tool,preferred:bool,request:bool)->bool{
+    let Tool::Other(agent)=tool else {return preferred};
+    let Some(acp)=&agent.spec().acp else {return false};
+    if request && agent.spec().request.is_none() {return true;}
+    preferred && (acp.program.is_none() || gui_executable(tool).is_some())
+}
+/// Whether a new task can start with a request.
+pub(super) fn takes_request(agent:Agent)->bool{agent.spec().acp.is_some()||agent.spec().request.is_some()}
+
+#[derive(Clone,Copy,Debug,PartialEq)]
+pub(super) struct Installed{pub agent:Agent,pub gui:bool}
+fn scan(dirs:&[PathBuf])->Vec<Installed>{
+    Agent::ALL.iter().filter_map(|&agent|{
+        agent_in(agent.spec().program,dirs)?;
+        let gui=agent.spec().acp.as_ref().is_some_and(|acp|acp.program.is_none_or(|program|agent_in(program,dirs).is_some()));
+        Some(Installed{agent,gui})
+    }).collect()
+}
+/// The installed agents without a dedicated integration. Never blocks: a stale answer is
+/// returned while a worker looks again.
+pub(super) fn installed(ctx:&egui::Context)->Vec<Installed>{
+    use std::{sync::Mutex,time::Instant};
+    #[derive(Default)]
+    struct Cache{found:Vec<Installed>,started:Option<Instant>}
+    static CACHE:Mutex<Cache>=Mutex::new(Cache{found:Vec::new(),started:None});
+    #[cfg(test)]
+    {let _=(ctx,&CACHE);return test_installed::get();}
+    #[cfg(not(test))]
+    {
+        if std::env::var_os("KILN_ACCOUNTS_SANDBOX").is_some() {return Vec::new();}
+        let mut cache=CACHE.lock().unwrap_or_else(|e|e.into_inner());
+        if cache.started.is_none_or(|at|at.elapsed().as_secs()>30) {
+            cache.started=Some(Instant::now());
+            let ctx=ctx.clone();
+            std::thread::spawn(move||{
+                let found=scan(&search_dirs());
+                let mut cache=CACHE.lock().unwrap_or_else(|e|e.into_inner());
+                if cache.found!=found {cache.found=found;ctx.request_repaint();}
+            });
+        }
+        cache.found.clone()
+    }
+}
+#[cfg(test)]
+pub(super) mod test_installed{
+    use super::Installed;
+    thread_local!{static FOUND:std::cell::RefCell<Vec<Installed>>=const{std::cell::RefCell::new(Vec::new())};}
+    pub fn get()->Vec<Installed>{FOUND.with_borrow(Clone::clone)}
+    pub fn set(found:Vec<Installed>){FOUND.set(found);}
+}
+/// [`pin_runtime_path`] for the agent whose executable is `binary`. Scripts installed by a
+/// Node version manager need the `node` beside them.
+pub(super) fn pin_agent_path(environment:&mut Vec<(String,String)>,tool:Tool,binary:Option<&str>)->anyhow::Result<()>{
+    let mut extra=runtime_dirs();
+    if matches!(tool,Tool::Other(_)) {
+        extra.extend(binary.and_then(|binary|Path::new(binary).parent()).map(Path::to_path_buf));
+        extra.extend(agent_dirs());
+    }
+    pin_path(environment,&extra)
+}
 /// Pin the GUI/shell caller's search path before the persistent daemon can supply a different one.
 /// Preserve its priority; only append the same installed fallback directories used to find the CLI.
 pub(super) fn pin_runtime_path(environment: &mut Vec<(String,String)>) -> anyhow::Result<()> {
+    pin_path(environment,&runtime_dirs())
+}
+fn pin_path(environment: &mut Vec<(String,String)>, extra: &[PathBuf]) -> anyhow::Result<()> {
     let index=environment.iter().position(|(key,_)| if cfg!(windows) {key.eq_ignore_ascii_case("PATH")} else {key=="PATH"});
     let inherited=index.map(|i|std::ffi::OsString::from(&environment[i].1)).or_else(||std::env::var_os("PATH")).unwrap_or_default();
-    let value=runtime_path(&inherited,&runtime_dirs())?.to_string_lossy().into_owned();
+    let value=runtime_path(&inherited,extra)?.to_string_lossy().into_owned();
     if let Some(index)=index {environment[index].1=value;} else {environment.push(("PATH".into(),value));}
     Ok(())
 }
 
-pub fn prepare(program:&str,context:&str,request:&str)->Result<Prepared,String>{
-    if !matches!(program,"codex"|"claude"|"agy"){return Err(kiln_common::i18n::tr("지원하지 않는 에이전트입니다.").into());}
-    let binary=executable(program).ok_or_else(||kiln_common::trf!("{program}을 찾을 수 없습니다. 설치 후 다시 시작해 주세요."))?;
+pub fn prepare(tool:Tool,context:&str,request:&str)->Result<Prepared,String>{
+    let program=tool.program();
+    let binary=cli(tool).ok_or_else(||kiln_common::trf!("{program}을 찾을 수 없습니다. 설치 후 다시 시작해 주세요."))?;
     prepare_in(&kiln_common::paths::config_dir().join("agent-requests"),&binary,context,request)
 }
 fn prepare_in(dir:&Path,binary:&Path,context:&str,request:&str)->Result<Prepared,String>{
@@ -194,4 +301,49 @@ mod tests{
   let root=tempfile::tempdir().unwrap();let bin=root.path().join("runtime");fs::create_dir(&bin).unwrap();let node=bin.join("node");fs::write(&node,"#!/bin/sh\nprintf 'owned-hook-node-ok'\n").unwrap();fs::set_permissions(&node,fs::Permissions::from_mode(0o700)).unwrap();
   let path=runtime_path(std::ffi::OsStr::new("/usr/bin:/bin"),&[bin]).unwrap();let output=std::process::Command::new("/bin/sh").args(["-c","node"]).env_clear().env("PATH",path).output().unwrap();assert!(output.status.success());assert_eq!(output.stdout,b"owned-hook-node-ok");
  }
+}
+
+#[cfg(all(test,unix))]
+mod agent_tests{
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+    fn install(dir:&Path,name:&str,script:&str){
+        fs::create_dir_all(dir).unwrap();
+        let path=dir.join(name);
+        fs::write(&path,format!("#!/bin/sh\n{script}\n")).unwrap();
+        fs::set_permissions(&path,fs::Permissions::from_mode(0o700)).unwrap();
+    }
+    #[test]
+    fn the_daemon_recognizes_every_agent_process(){
+        let mut known=kiln_proto::AGENT_PROCESSES.to_vec();
+        for &process in &known {assert!(Tool::from_process(process).is_some(),"{process}");}
+        let mut expected=Tool::every().map(Tool::program).collect::<Vec<_>>();
+        expected.push("kiro-cli-chat");
+        known.sort_unstable();expected.sort_unstable();
+        assert_eq!(known,expected);
+    }
+    #[test]
+    fn the_migration_tool_named_goose_is_not_the_agent(){
+        let root=tempfile::tempdir().unwrap();
+        let (first,second)=(root.path().join("go"),root.path().join("local"));
+        install(&first,"goose","echo 'goose version: v3.24.1'");
+        assert_eq!(agent_in("goose",std::slice::from_ref(&first)),None);
+        install(&second,"goose","echo ' 1.9.0'");
+        assert_eq!(agent_in("goose",&[first,second.clone()]),Some(second.join("goose")));
+    }
+    #[test]
+    fn an_agent_opens_in_the_gui_only_with_what_it_needs_there(){
+        let root=tempfile::tempdir().unwrap();
+        let dirs=[root.path().to_path_buf()];
+        for name in ["opencode","amp","crush"] {install(root.path(),name,"");}
+        let gui=|agent|scan(&dirs).into_iter().find(|found|found.agent==agent).map(|found|found.gui);
+        assert_eq!([gui(Agent::OpenCode),gui(Agent::Amp),gui(Agent::Crush),gui(Agent::Qwen)],[Some(true),Some(false),Some(false),None]);
+        install(root.path(),"amp-acp","");
+        assert_eq!(gui(Agent::Amp),Some(true));
+        // A request goes where the agent can receive it.
+        assert!(!opens_gui(Tool::Other(Agent::Crush),true,false));
+        assert!(!opens_gui(Tool::Other(Agent::OpenCode),false,true));
+        assert!(opens_gui(Tool::Other(Agent::Kimi),false,true));
+        assert!(!opens_gui(Tool::Claude,false,true));
+    }
 }

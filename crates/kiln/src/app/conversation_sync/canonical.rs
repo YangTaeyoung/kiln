@@ -141,7 +141,7 @@ pub(super) fn kiln_written(source: &Source) -> Result<bool> {
         let native = match source.tool {
             Tool::Claude => contains(&line, b"\"type\":\"assistant\"") && !contains(&line, b"\"model\":\"<synthetic>\""),
             Tool::Codex => contains(&line, b"\"type\":\"turn_context\""),
-            Tool::Antigravity => true,
+            Tool::Antigravity | Tool::Other(_) => true,
         };
         if native {
             return Ok(false);
@@ -293,7 +293,7 @@ pub(super) fn append_since(
     let unfinished = trailing.iter().any(|r| match source.tool {
         Tool::Claude => matches!(r["type"].as_str(), Some("user" | "assistant")),
         Tool::Codex => r["type"] == "response_item" || r["payload"]["type"] == "user_message" || r["payload"]["type"] == "task_started",
-        Tool::Antigravity => true,
+        Tool::Antigravity | Tool::Other(_) => true,
     });
     if unfinished {
         return Ok(None);

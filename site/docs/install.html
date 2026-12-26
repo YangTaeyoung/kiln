@@ -135,6 +135,10 @@
 <h2 id="choose-a-language">Choose a language</h2>
 <p>Open <strong>Settings → Appearance → Language</strong> and choose English, Korean, Japanese or Simplified Chinese. The change applies immediately and is saved for the next launch.</p>
 <p>Only Kiln's own interface changes. Terminal output, filenames, code, commit messages and agent requests keep their original contents. Installations from earlier versions stay in Korean until you choose a language.</p>
+<h2 id="fonts">Fonts</h2>
+<p>Kiln lists the fonts installed on your computer, including fonts you installed yourself. Choose the interface font in <strong>Settings → Appearance → Interface Font</strong> and the font for terminals, editors and code in <strong>Settings → Terminal → Terminal Font</strong>. Each is set separately, applies immediately and is saved for the next launch.</p>
+<p>Type in <strong>Search fonts</strong> to narrow the list; a family also matches its Korean, Japanese or Chinese name. The terminal list shows fixed-width fonts first; clear <strong>Show only fixed-width fonts</strong> to see every family. If you install a font while Kiln is open, choose <strong>Refresh List</strong>. <strong>Default</strong> returns to the bundled Pretendard or JetBrains Mono.</p>
+<p>Characters missing from the chosen font, such as Korean, Japanese or Chinese text, are drawn with Kiln's bundled fonts. If a chosen font is later removed, Kiln uses the bundled font. Terminals and their running processes stay open.</p>
 <h2 id="custom-themes">Custom themes</h2>
 <p>Open <strong>Settings → Appearance → Import theme</strong> and choose a JSON file. Kiln copies a valid file into the <strong>themes</strong> subfolder of its configuration folder and selects it immediately. Your choice is saved for the next launch and is also available in the command palette. Importing never overwrites an existing theme.</p>
 <p>Start with this example, saved as <code>ocean.json</code>:</p>
@@ -259,6 +263,10 @@
 <h2 id="choose-a-language">언어 선택하기</h2>
 <p><strong>설정 → 모양 → 언어</strong>를 열고 영어, 한국어, 일본어, 중국어 간체 중 하나를 고릅니다. 변경 사항은 바로 적용되고, 다음에 실행할 때도 유지됩니다.</p>
 <p>바뀌는 것은 Kiln 자체의 인터페이스뿐입니다. 터미널 출력, 파일 이름, 코드, 커밋 메시지, 에이전트 요청은 원래 내용 그대로입니다. 이전 버전에서 설치했다면 언어를 고르기 전까지 한국어로 표시됩니다.</p>
+<h2 id="fonts">글꼴</h2>
+<p>Kiln은 직접 설치한 글꼴을 포함해 컴퓨터에 설치된 글꼴을 목록으로 보여 줍니다. 인터페이스 글꼴은 <strong>설정 → 모양 → 인터페이스 글꼴</strong>에서, 터미널·에디터·코드 글꼴은 <strong>설정 → 터미널 → 터미널 글꼴</strong>에서 고릅니다. 둘은 따로 설정되며, 바로 적용되고 다음에 실행할 때도 유지됩니다.</p>
+<p><strong>글꼴 검색</strong>에 입력하면 목록이 좁혀집니다. 글꼴의 한국어·일본어·중국어 이름으로도 찾을 수 있습니다. 터미널 목록은 고정폭 글꼴부터 보여 주며, <strong>고정폭 글꼴만 표시</strong>를 끄면 모든 글꼴이 나옵니다. Kiln을 연 채로 글꼴을 설치했다면 <strong>목록 새로 고침</strong>을 누릅니다. <strong>기본</strong>을 고르면 내장된 Pretendard나 JetBrains Mono로 돌아갑니다.</p>
+<p>고른 글꼴에 없는 문자(한국어, 일본어, 중국어 등)는 Kiln 내장 글꼴로 그립니다. 고른 글꼴이 나중에 삭제되면 내장 글꼴을 씁니다. 터미널과 실행 중인 프로세스는 그대로 유지됩니다.</p>
 <h2 id="custom-themes">사용자 정의 테마</h2>
 <p><strong>설정 → 모양 → 테마 가져오기</strong>에서 JSON 파일을 선택합니다. 유효한 파일은 설정 폴더의 <strong>themes</strong> 하위 폴더로 복사되고 즉시 적용됩니다. 선택한 테마는 다음 실행에도 유지되며 명령 팔레트에서도 선택할 수 있습니다. 기존 테마 파일은 덮어쓰지 않습니다.</p>
 <p>다음 예제를 <code>ocean.json</code>으로 저장해 사용할 수 있습니다.</p>
@@ -383,6 +391,10 @@
 <h2 id="choose-a-language">言語を選ぶ</h2>
 <p><strong>設定 → 外観 → 言語</strong>を開き、英語、韓国語、日本語、簡体字中国語から選びます。変更はすぐに反映され、次回の起動時にも引き継がれます。</p>
 <p>切り替わるのは Kiln 自体の画面表示だけです。ターミナルの出力、ファイル名、コード、コミットメッセージ、エージェントへのリクエストは元の内容のままです。以前のバージョンからインストールしている環境では、言語を選ぶまで韓国語で表示されます。</p>
+<h2 id="fonts">フォント</h2>
+<p>Kiln は、自分でインストールしたフォントを含め、コンピュータにインストールされているフォントを一覧で表示します。インターフェイスのフォントは<strong>設定 → 外観 → インターフェイスのフォント</strong>で、ターミナル・エディタ・コードのフォントは<strong>設定 → ターミナル → ターミナルのフォント</strong>で選びます。それぞれ個別に設定でき、すぐに反映され、次回の起動時にも引き継がれます。</p>
+<p><strong>フォントを検索</strong>に入力すると一覧が絞り込まれます。フォントの日本語・韓国語・中国語の名前でも検索できます。ターミナルの一覧は等幅フォントから表示されます。<strong>等幅フォントのみ表示</strong>をオフにするとすべてのフォントが表示されます。Kiln を開いたままフォントをインストールした場合は<strong>リストを更新</strong>を押します。<strong>デフォルト</strong>を選ぶと、同梱の Pretendard または JetBrains Mono に戻ります。</p>
+<p>選んだフォントにない文字（日本語、韓国語、中国語など）は Kiln 同梱のフォントで描画されます。選んだフォントが後で削除された場合は同梱のフォントを使います。ターミナルと実行中のプロセスはそのまま維持されます。</p>
 <h2 id="custom-themes">カスタムテーマ</h2>
 <p><strong>設定 → 外観 → テーマをインポート</strong>で JSON ファイルを選びます。有効なファイルは設定フォルダー内の <strong>themes</strong> にコピーされ、すぐに適用されます。選択は次回起動時も保持され、コマンドパレットでも選べます。既存のテーマファイルは上書きしません。</p>
 <p>次の例を <code>ocean.json</code> として保存して使えます。</p>
@@ -507,6 +519,10 @@
 <h2 id="choose-a-language">选择语言</h2>
 <p>打开<strong>设置 → 外观 → 语言</strong>，选择英语、韩语、日语或简体中文。更改立即生效，下次启动时依然保留。</p>
 <p>这只会改变 Kiln 自身的界面。终端输出、文件名、代码、提交信息和代理请求都保持原样。从早期版本升级上来的安装会继续使用韩语界面，直到你选择语言为止。</p>
+<h2 id="fonts">字体</h2>
+<p>Kiln 会列出电脑上已安装的字体，包括你自己安装的字体。在<strong>设置 → 外观 → 界面字体</strong>中选择界面字体，在<strong>设置 → 终端 → 终端字体</strong>中选择终端、编辑器和代码使用的字体。两者分别设置，立即生效，下次启动时依然保留。</p>
+<p>在<strong>搜索字体</strong>中输入即可缩小列表，也可以用字体的中文、日文或韩文名称查找。终端列表优先显示等宽字体；取消勾选<strong>仅显示等宽字体</strong>即可看到所有字体。如果在 Kiln 打开时安装了字体，请点击<strong>刷新列表</strong>。选择<strong>默认</strong>会恢复为内置的 Pretendard 或 JetBrains Mono。</p>
+<p>所选字体中缺少的字符（如中文、日文或韩文）会使用 Kiln 内置字体绘制。如果所选字体之后被删除，Kiln 会改用内置字体。终端及其中运行的进程保持不变。</p>
 <h2 id="custom-themes">自定义主题</h2>
 <p>打开<strong>设置 → 外观 → 导入主题</strong>，选择 JSON 文件。有效文件会复制到配置文件夹的 <strong>themes</strong> 子文件夹并立即应用。选择会保留到下次启动，也可以在命令面板中选择。导入不会覆盖已有主题文件。</p>
 <p>将以下示例保存为 <code>ocean.json</code> 即可使用：</p>

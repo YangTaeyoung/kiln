@@ -383,7 +383,7 @@ fn linked_resume_stops_the_old_agent_flushes_history_and_reopens_only_the_winner
     let _cleanup = Cleanup(base.clone(), ["PATH", "CODEX_HOME", "CLAUDE_CONFIG_DIR"].into_iter().map(|key| (key, std::env::var_os(key))).collect());
     let codex = base.join("codex"); let claude = base.join("claude"); let bin = base.join("bin");
     for dir in [&codex, &claude, &bin] { std::fs::create_dir_all(dir).unwrap(); }
-    for tool in Tool::ALL {
+    for tool in Tool::NATIVE {
         let path = bin.join(tool.key());
         std::fs::write(&path, include_str!("fixtures/handover_cli.py")).unwrap();
         std::fs::set_permissions(&path, std::fs::Permissions::from_mode(0o700)).unwrap();
@@ -2299,7 +2299,7 @@ fn submitted_database_write_blocks_forced_close_and_quit_until_complete() {
 #[cfg(unix)]
 #[test]
 fn cli_update_restarts_each_exact_conversation_and_account() {
-    for tool in kiln_accounts::Tool::ALL {cli_update_fixture(tool);}
+    for tool in kiln_accounts::Tool::NATIVE {cli_update_fixture(tool);}
 }
 #[cfg(unix)]
 fn cli_update_fixture(tool: kiln_accounts::Tool) {

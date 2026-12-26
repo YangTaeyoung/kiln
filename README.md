@@ -71,7 +71,8 @@ Already installed? Check for updates in **Kiln → Check for Updates** on macOS 
 
 - **Agents, side by side.** Run Claude Code, Codex and Antigravity (`agy`) in native
   conversations or terminals. Search session controls and commands, answer approvals
-  and keep drafts. [Native conversations](docs/agent-gui.md) · [Provider coverage](docs/agent-feature-coverage.md)
+  and keep drafts. OpenCode, Gemini CLI, GitHub Copilot, Cursor and other agents run too.
+  [Native conversations](docs/agent-gui.md) · [Provider coverage](docs/agent-feature-coverage.md) · [Other agents](docs/coding-agents.md)
 - **Sessions beyond the window.** A local daemon keeps shells, agents, builds and
   servers running when the GUI closes or updates. Reopen Kiln to return to your
   tasks, splits and drafts. A reboot or ending a process still ends its session.

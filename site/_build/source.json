@@ -1,7 +1,7 @@
 {
-  "kiln_version": "0.3.12",
-  "source_commit": "d769f249fa3a9030f04ed32f75da8be60994b0a4",
-  "note": "0.3.12: terminal contents resize during ongoing divider drags; all four workspace guides reflect the behavior. Existing illustrations retain their recorded capture inputs.",
+  "kiln_version": "0.3.13",
+  "source_commit": "62d92febf57ecf4933b54ed280f9bc44464f0eab",
+  "note": "0.3.13: agent panels in the native terminal show the conversation topic and running state. Existing illustrations and mobile provenance retain their recorded capture inputs.",
   "mobile": {
     "version": "0.1.0",
     "host_source_commit": "4126fdf5f0a734ed22274d5f84a8a1daf8f21555",

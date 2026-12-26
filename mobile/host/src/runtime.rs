@@ -95,6 +95,13 @@ impl Runtime {
                 "conversation_unavailable",
             )
         })?;
+        // The mobile app knows only the dedicated integrations.
+        if !kiln_accounts::Tool::NATIVE.contains(&d.tool) {
+            return Err(Error::new(
+                axum::http::StatusCode::NOT_FOUND,
+                "conversation_unavailable",
+            ));
+        }
         let w = metadata::allowed(&self.workspaces, &d.cwd).ok_or_else(|| {
             Error::new(
                 axum::http::StatusCode::NOT_FOUND,

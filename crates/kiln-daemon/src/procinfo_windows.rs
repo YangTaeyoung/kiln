@@ -231,7 +231,7 @@ pub fn parent_of(pid: u32) -> Option<u32> {
 }
 
 fn is_agent(pid: u32) -> bool {
-    matches!(super::display_name(pid).map(|n| n.to_ascii_lowercase()).as_deref(), Some("codex" | "claude" | "agy"))
+    super::display_name(pid).is_some_and(|name| kiln_proto::AGENT_PROCESSES.contains(&name.to_ascii_lowercase().as_str()))
 }
 
 /// The process in the foreground of the console whose shell is `shell`: the single agent

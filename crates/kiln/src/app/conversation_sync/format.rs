@@ -119,6 +119,7 @@ pub(super) fn completion(tool: Tool, rows: &[Value]) -> Result<Option<(usize, Op
             })
             .map(|index| (index, None))),
         Tool::Antigravity => Ok(rows.iter().rposition(antigravity_turn_end).map(|index| (index, None))),
+        Tool::Other(_) => Ok(None),
     }
 }
 
@@ -157,6 +158,7 @@ pub(super) fn parse_appended(
             let end = completion(Tool::Antigravity, rows)?;
             Ok(Some((antigravity(rows, end.as_ref().map(|(index, _)| *index)), end)))
         }
+        Tool::Other(_) => Ok(None),
     }
 }
 
@@ -165,6 +167,7 @@ pub fn parse(tool: Tool, rows: &[Value]) -> Result<Vec<Message>> {
         Tool::Claude => claude(rows),
         Tool::Codex => codex(rows),
         Tool::Antigravity => Ok(antigravity(rows, completion(Tool::Antigravity, rows)?.map(|(index, _)| index))),
+        Tool::Other(_) => bail!("{} conversations are not read", tool.display_name()),
     }
 }
 
@@ -956,7 +959,7 @@ fn render_messages(
                 row["ordinal"] = json!(i);
             }
         }
-        Tool::Antigravity => bail!("Antigravity conversations are read only"),
+        Tool::Antigravity | Tool::Other(_) => bail!("{} conversations are read only", tool.display_name()),
     }
     let mut bytes = Vec::new();
     for row in rows {
@@ -1023,7 +1026,7 @@ pub(super) fn render_suffix(
                 if row["payload"]["type"] == "item_completed" { row["payload"]["thread_id"] = json!(id); }
             }
         }
-        Tool::Antigravity => bail!("Antigravity conversations are read only"),
+        Tool::Antigravity | Tool::Other(_) => bail!("{} conversations are read only", tool.display_name()),
     }
     let mut bytes = Vec::new();
     for row in rows { serde_json::to_writer(&mut bytes, &row)?; bytes.push(b'\n'); }

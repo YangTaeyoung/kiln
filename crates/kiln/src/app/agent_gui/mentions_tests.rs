@@ -311,7 +311,7 @@ fn path_mentions_stale_async_results_cannot_replace_a_new_query() {
 
 #[test]
 fn path_mentions_selection_preserves_provider_native_path_and_only_explicit_send_submits() {
-    for tool in Tool::ALL {
+    for tool in Tool::NATIVE {
         let root = tempfile::tempdir().unwrap();
         let file = root.path().join("한글 file.txt");
         std::fs::write(&file, "fixture marker").unwrap();
@@ -325,9 +325,8 @@ fn path_mentions_selection_preserves_provider_native_path_and_only_explicit_send
             "{row:?} {editor:?}"
         );
         h.key_press(egui::Key::Enter);
-        // Selection can refresh asynchronous metadata. Assert the committed
-        // result without requiring every background repaint to become idle.
-        h.run_steps(2);
+        // The finished search may still request a repaint, so do not require idle frames.
+        h.run_steps(4);
         let quoted = serde_json::to_string(&file.to_str().unwrap().replace('\\', "/")).unwrap();
         let expected = format!("{}{quoted} ", if tool == Tool::Codex { "" } else { "@" });
         assert_eq!(h.state().composer.text, expected);
@@ -345,7 +344,7 @@ fn path_mentions_selection_preserves_provider_native_path_and_only_explicit_send
 fn path_mentions_native_adapters_preserve_exact_selected_reference_on_wire() {
     use crate::app::agent_gui::providers::Adapter;
     use serde_json::json;
-    for tool in Tool::ALL {
+    for tool in Tool::NATIVE {
         let text = format!(
             "Inspect {}\"/fixture/한글 file.txt\"",
             if tool == Tool::Codex { "" } else { "@" }
@@ -359,7 +358,7 @@ fn path_mentions_native_adapters_preserve_exact_selected_reference_on_wire() {
             Tool::Codex => {
                 adapter.ingest(json!({"id":"thread","result":{"thread":{"id":"native"},"model":"fixture"}})).unwrap();
             }
-            Tool::Antigravity => {
+            Tool::Antigravity | Tool::Other(_) => {
                 adapter
                     .ingest(json!({"id":"session","result":{"sessionId":"native"}}))
                     .unwrap();
@@ -378,7 +377,7 @@ fn path_mentions_native_adapters_preserve_exact_selected_reference_on_wire() {
         let pointer = match tool {
             Tool::Claude => "/message/content/0/text",
             Tool::Codex => "/params/input/0/text",
-            Tool::Antigravity => "/params/prompt/0/text",
+            Tool::Antigravity | Tool::Other(_) => "/params/prompt/0/text",
         };
         assert!(
             effects.writes.iter().any(|write| write

@@ -32,6 +32,16 @@ Unsent requests are saved with the workspace and restored when Kiln reopens. Clo
 
 The right and down split buttons let you choose a terminal or an agent for the new panel. Keyboard split shortcuts still open a terminal directly.
 
+## Other coding agents {#other-agents}
+
+Kiln also runs OpenCode, Gemini CLI, GitHub Copilot, Cursor, Qwen Code, Kimi Code, Goose, Kiro, Cline, Kilo Code, Factory Droid, Auggie, Grok Build, Qoder, Junie, Mistral Vibe, Hermes Agent, Pi, Amp, Crush, Aider and OpenHands. Install the agent's CLI and sign in to it. Kiln then lists it in **New Task**, the split menus and the command palette, and under **Other agents** in the request form.
+
+- Crush, Aider and OpenHands open in a terminal only, and take no request from the form. The menu marks them **Terminal**.
+- Mistral Vibe, Pi and Amp need their `vibe-acp`, `pi-acp` or `amp-acp` bridge for the conversation GUI. Without it they open in a terminal.
+- If an agent needs a login, the conversation shows the command to run in a terminal. Sign in, then restart the conversation.
+
+These agents use the login of their own CLI. Saved accounts and usage, switching a conversation between GUI and terminal, conversation sync, CLI updates and the mobile app cover Claude Code, Codex and Antigravity only. After a restart, a terminal panel starts the agent again without resuming its conversation.
+
 ## Native conversation or terminal {#conversation-gui}
 
 In **New Task** and the right/down split menu, choose **Conversation GUI** or **Terminal** before choosing an agent. New agent launches default to Conversation GUI. Save your preference in **Settings → Behavior → New agent presentation**. Ordinary terminals, SSH and existing terminal tasks keep their current presentation.

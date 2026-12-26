@@ -130,7 +130,7 @@ pub(super) fn project(r: &Request, provider: Tool) -> Summary {
     let domain_input = match provider {
         Tool::Claude => Some(&r.details),
         // ACP wraps actual arguments in the explicitly specified rawInput field.
-        Tool::Antigravity => r.details.get("rawInput").filter(|input| !input.is_null()),
+        Tool::Antigravity | Tool::Other(_) => r.details.get("rawInput").filter(|input| !input.is_null()),
         Tool::Codex => None,
     };
     if let Some(domain_input) = domain_input {
@@ -147,7 +147,7 @@ pub(super) fn project(r: &Request, provider: Tool) -> Summary {
                 Some(kiln_common::i18n::tr("도구 입력이 길어 일부만 표시합니다.").into()),
             );
         }
-        if provider == Tool::Antigravity {
+        if provider.speaks_acp() {
             for location in r.details["locations"]
                 .as_array()
                 .into_iter()

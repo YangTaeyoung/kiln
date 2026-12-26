@@ -264,7 +264,7 @@ fn task6_launch_form_creates_typed_new_conversation_without_replay() {
             Tool::Codex => {
                 h.get_by_label("컨텍스트 창").click();
             }
-            Tool::Antigravity => {
+            Tool::Antigravity | Tool::Other(_) => {
                 h.get_by_label("샌드박스 요청").click();
             }
         }
@@ -1724,4 +1724,18 @@ fn activity_without_a_native_task_inventory_does_not_invent_zero_shell_counts() 
     let mut p=fixture(Tool::Codex);p.transcript.lifecycle=Lifecycle::Running;
     p.transcript.entries.push(Entry::Tool(ToolCall{id:"running-command".into(),name:"commandExecution".into(),input:serde_json::json!({"command":"cargo test"}),status:ToolStatus::Running,..Default::default()}));
     let mut h=harness(p,760.,true);h.run();assert!(h.query_by_label("도구 실행 중: 1").is_some());assert!(h.query_by_label("셸 0 · Monitor 0 · 기타 작업 0").is_none());
+}
+
+#[test]
+fn a_missing_login_is_explained_on_every_surface() {
+    let code = crate::app::agent_gui::providers::SIGN_IN_REQUIRED;
+    for surface in [Surface::Conversation, Surface::Commands, Surface::Settings] {
+        let mut p = fixture(Tool::Other(kiln_common::agents::Agent::OpenCode));
+        p.controls_ui.surface = surface;
+        p.transcript.errors.push(code.into());
+        let mut h = harness(p, 520., true);
+        h.run_steps(4);
+        assert!(h.query_all_by_label_contains(code).next().is_none(), "the internal code is hidden");
+        assert!(h.query_all_by_label_contains("opencode auth login").next().is_some(), "the login command is shown");
+    }
 }

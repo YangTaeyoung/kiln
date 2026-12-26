@@ -23,8 +23,9 @@ impl AgentPane {
             .wrap(),
         );
         let form = &mut self.controls_ui.launch;
+        let configurable = !matches!(self.descriptor.tool, Tool::Other(_));
         let mut custom = !matches!(form.options, LaunchOptions::Inherited);
-        if ui.checkbox(&mut custom, tr("새 대화 옵션 지정")).changed() {
+        if configurable && ui.checkbox(&mut custom, tr("새 대화 옵션 지정")).changed() {
             form.lists.clear();
             form.error = None;
             form.options = if custom {
@@ -32,6 +33,7 @@ impl AgentPane {
                     Tool::Claude => LaunchOptions::Claude(Default::default()),
                     Tool::Codex => LaunchOptions::Codex(Default::default()),
                     Tool::Antigravity => LaunchOptions::Antigravity(Default::default()),
+                    Tool::Other(_) => LaunchOptions::Inherited,
                 }
             } else {
                 LaunchOptions::Inherited

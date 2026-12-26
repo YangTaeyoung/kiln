@@ -67,14 +67,14 @@ impl KilnApp {
             let panes=page.root.panes();
             for &pane in &panes {
                 if let Some(view)=self.agent_views.get(&pane) {
-                    let phase=match view.lifecycle(){
+                    let phase=match self.agent_lifecycle(pane,view){
                         agent_gui::Lifecycle::Starting=>TaskPhase::Recovering,agent_gui::Lifecycle::Disconnected=>TaskPhase::Stalled,
                         agent_gui::Lifecycle::Failed=>TaskPhase::Failed,agent_gui::Lifecycle::Running=>TaskPhase::Running,
                         agent_gui::Lifecycle::Waiting=>TaskPhase::Waiting,
                         agent_gui::Lifecycle::Ready if view.transcript.entries.iter().any(|e|matches!(e,agent_gui::Entry::Message(m) if m.role==agent_gui::Role::Assistant))=>TaskPhase::Done,
                         _=>TaskPhase::Unknown,
                     };
-                    let title=agent_task_title(if panes.len()==1 {page.title.as_deref()} else {None}, view);
+                    let title=agent_task_title(if panes.len()==1 {page.title.as_deref()} else {None}, self.agent_title(pane,view));
                     let created=self.panes.get(&pane).and_then(Pane::session).and_then(|s|self.conn.infos.get(&s)).map(|i|i.created_unix).unwrap_or_default();
                     tasks.push(WorkspaceTask{pane,title,qualifier:String::new(),phase,agent:Some(view.descriptor.tool),updated:created,recorded:None});
                     locations.push(view.descriptor.cwd.file_name().unwrap_or_default().to_string_lossy().into_owned());continue;
@@ -126,13 +126,12 @@ impl KilnApp {
     }
 }
 
-fn agent_task_title(page_title: Option<&str>, view: &agent_gui::AgentPane) -> String {
-    page_title.filter(|title| named_task_title(title))
-        .map(str::to_owned).unwrap_or_else(|| view.conversation_title())
+fn agent_task_title(page_title: Option<&str>, conversation_title: String) -> String {
+    page_title.filter(|title| named_task_title(title)).map(str::to_owned).unwrap_or(conversation_title)
 }
 fn named_task_title(title: &str) -> bool {
     let title = title.trim();
-    !title.is_empty() && !kiln_accounts::Tool::ALL.iter().any(|tool| tool.display_name() == title || tool.program() == title)
+    !title.is_empty() && !kiln_accounts::Tool::every().any(|tool| tool.display_name() == title || tool.program() == title)
 }
 fn terminal_task_title(page_title: Option<&str>, info: &SessionInfo, card_title: &str) -> String {
     page_title.filter(|title| named_task_title(title))
@@ -193,7 +192,7 @@ pub(super) fn task_rows(ui:&mut egui::Ui,tasks:&[WorkspaceTask],selected:Option<
     for task in tasks.iter().take(if expanded {usize::MAX}else{3}) {
         let (rect,response)=ui.allocate_exact_size(vec2(ui.available_width(),40.0),Sense::click());
         let chosen=selected==Some(task.pane);
-        let agent_name=match task.agent {Some(kiln_accounts::Tool::Claude)=>"Claude Code",Some(kiln_accounts::Tool::Codex)=>"Codex",Some(kiln_accounts::Tool::Antigravity)=>"Antigravity",None=>""};
+        let agent_name=task.agent.map_or("",|tool|tool.display_name());
         let label=if agent_name.is_empty(){format!("{} · {}",task.title,task.phase.label())}else{format!("{} · {agent_name} · {}",task.title,task.phase.label())};
         response.widget_info(||egui::WidgetInfo::selected(egui::WidgetType::SelectableLabel,true,chosen,&label));
         if chosen || response.hovered() {ui.painter().rect_filled(rect,4,if response.hovered(){theme.bg_hover}else{theme.bg_panel});}
@@ -415,7 +414,7 @@ mod agent_title_regression {
     use super::*;
     #[test]
     fn native_agent_rows_do_not_let_saved_brand_names_hide_the_current_title() {
-        for tool in kiln_accounts::Tool::ALL {
+        for tool in kiln_accounts::Tool::NATIVE {
             let mut info = SessionInfo {name: Some(tool.display_name().into()), title: "✳ 로그인 API 버그 수정".into(), ..Default::default()};
             let visible = super::super::ui::meaningful_title(&info.title, tool.program(), None).unwrap();
             for page in [None, Some(tool.display_name()), Some(tool.program()), Some("  ")] {
@@ -436,16 +435,16 @@ mod agent_title_regression {
             id: "title-fixture".into(), tool: kiln_accounts::Tool::Claude,
             cwd: "/fixture/project".into(), account_label: "fixture".into(),
         });
-        assert!(agent_task_title(Some("Claude Code"), &view).contains("project"));
+        assert!(agent_task_title(Some("Claude Code"), view.conversation_title()).contains("project"));
         view.transcript.entries.push(agent_gui::Entry::Message(agent_gui::Message {
             id: "user-confirmed".into(), role: agent_gui::Role::User,
             text: "결제 API 인증 방식을 수정해".into(), attachments: vec![],
         }));
         for title in [None, Some("Claude Code"), Some(""), Some("  ")] {
-            assert_eq!(agent_task_title(title, &view), "결제 API 인증 방식을 수정해");
+            assert_eq!(agent_task_title(title, view.conversation_title()), "결제 API 인증 방식을 수정해");
         }
-        assert_eq!(agent_task_title(Some("사용자가 지정한 제목"), &view), "사용자가 지정한 제목");
+        assert_eq!(agent_task_title(Some("사용자가 지정한 제목"), view.conversation_title()), "사용자가 지정한 제목");
         view.transcript.presentation = agent_gui::Presentation::Terminal;
-        assert_eq!(agent_task_title(None, &view), "결제 API 인증 방식을 수정해");
+        assert_eq!(agent_task_title(None, view.conversation_title()), "결제 API 인증 방식을 수정해");
     }
 }

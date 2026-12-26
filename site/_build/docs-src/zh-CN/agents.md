@@ -32,6 +32,16 @@ Antigravity 还有以下入口：
 
 点击面板顶部的向右或向下拆分按钮，可以选择在新面板中打开终端或代理。拆分快捷键仍直接打开终端。
 
+## 其他编程智能体 {#other-agents}
+
+Kiln 还可以运行 OpenCode, Gemini CLI, GitHub Copilot, Cursor, Qwen Code, Kimi Code, Goose, Kiro, Cline, Kilo Code, Factory Droid, Auggie, Grok Build, Qoder, Junie, Mistral Vibe, Hermes Agent, Pi, Amp、Crush、Aider 和 OpenHands。安装智能体的 CLI 并登录后，它会出现在**新建任务**、拆分菜单和命令面板中，在请求表单中则位于**其他智能体**下。
+
+- Crush、Aider 和 OpenHands 只能在终端中打开，无法通过表单接收请求。菜单会将其标记为**终端**。
+- Mistral Vibe、Pi 和 Amp 需要各自的 `vibe-acp`、`pi-acp` 或 `amp-acp` 桥接程序才能使用对话 GUI。没有时会在终端中打开。
+- 如果需要登录，对话会显示要在终端中运行的命令。登录后重新启动对话。
+
+这些智能体使用各自 CLI 的登录。保存账号与用量、在 GUI 和终端之间切换对话、对话同步、CLI 更新和移动应用仅支持 Claude Code、Codex 和 Antigravity。重新启动 Kiln 后，终端面板会重新启动智能体，而不会恢复之前的对话。
+
 ## 对话界面或终端 {#conversation-gui}
 
 在**新建任务**和向右/向下拆分菜单中，先选择**对话 GUI** 或**终端**，再选择代理。新代理默认使用对话 GUI，可在**设置 → 行为 → 新代理显示方式**中更改。普通终端、SSH 和现有终端任务保持当前显示方式。

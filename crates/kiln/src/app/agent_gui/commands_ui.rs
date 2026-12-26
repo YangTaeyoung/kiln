@@ -40,7 +40,7 @@ impl AgentPane {
         }));
         ui.add(egui::Label::new(tr("초안에 삽입한 뒤 보내기를 눌러 실행하세요.")).wrap());
         self.command_search_ui(ui);
-        if self.descriptor.tool != Tool::Antigravity {
+        if !self.descriptor.tool.speaks_acp() {
             ui.horizontal_wrapped(|ui| {
                 if !skills_only
                     && ui
@@ -166,10 +166,10 @@ impl AgentPane {
 
     fn command_errors_ui(&self, ui: &mut Ui) {
         if let Some(error) = &self.error {
-            ui.add(egui::Label::new(RichText::new(error).color(Theme::current().red)).wrap());
+            ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(Theme::current().red)).wrap());
         }
         if let Some(error) = self.transcript.errors.last() {
-            ui.add(egui::Label::new(RichText::new(error).color(Theme::current().red)).wrap());
+            ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(Theme::current().red)).wrap());
         }
     }
 

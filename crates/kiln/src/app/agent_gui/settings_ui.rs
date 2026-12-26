@@ -336,10 +336,10 @@ impl AgentPane {
         egui::CollapsingHeader::new(tr("네이티브 작업")).show(ui, |ui| self.actions_ui(ui));
         egui::CollapsingHeader::new(tr("새 대화 설정")).show(ui, |ui| self.launch_ui(ui));
         if let Some(error) = &self.error {
-            ui.add(egui::Label::new(RichText::new(error).color(Theme::current().red)).wrap());
+            ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(Theme::current().red)).wrap());
         }
         if let Some(error) = self.transcript.errors.last() {
-            ui.add(egui::Label::new(RichText::new(error).color(Theme::current().red)).wrap());
+            ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(Theme::current().red)).wrap());
         }
     }
     fn core_option_row(&mut self, ui: &mut Ui, option: &ControlOption) {

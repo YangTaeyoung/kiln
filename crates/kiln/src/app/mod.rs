@@ -239,6 +239,8 @@ pub enum Action {
     KillSession(SessionId),
     OpenSettings,
     SetLanguage(kiln_common::i18n::Language),
+    /// Reinstall fonts after the interface or terminal font setting changed.
+    ApplyFonts,
     OpenTerminalSettings,
     ShowAgentRequest(usize),
     CopyAgentRequest(usize),
@@ -408,15 +410,28 @@ struct PreparingAgent {
 }
 
 impl KilnApp {
+    /// Installs fonts for the current language and selection and drops terminal glyph caches.
+    fn reinstall_fonts(&mut self, ctx: &egui::Context) {
+        kiln_common::fonts::install(ctx);
+        for pane in self.panes.values_mut() {
+            if let PaneKind::Term { view: Some(view), .. } = &mut pane.kind {
+                view.invalidate_fonts();
+            }
+        }
+        if let Some(view) = &mut self.quick.view { view.invalidate_fonts(); }
+        ctx.request_repaint();
+    }
+
     pub fn new(ctx: &egui::Context, open_path: Option<PathBuf>) -> Self {
         Self::new_paths(ctx, open_path.into_iter().collect())
     }
 
     fn new_paths(ctx: &egui::Context, open_paths: Vec<PathBuf>) -> Self {
         kiln_common::i18n::set_language(kiln_common::i18n::load_language());
-        kiln_common::fonts::install(ctx);
         let load_report = state::load_with_report();
         let persisted = load_report.state;
+        kiln_common::fonts::set_selection(persisted.settings.font_selection());
+        kiln_common::fonts::install(ctx);
         let first_run = persisted.workspaces.is_empty() && open_paths.is_empty();
         #[cfg(target_os = "macos")]
         let first_run = first_run && !macos::has_open_requests();
@@ -873,6 +888,7 @@ impl KilnApp {
                         kiln_accounts::Tool::Claude => 0,
                         kiln_accounts::Tool::Codex => 1,
                         kiln_accounts::Tool::Antigravity => 2,
+                        kiln_accounts::Tool::Other(_) => return None,
                     };
                     let version = &self.cli_updates.versions[index];
                     (updated.contains(&record.tool)
@@ -990,8 +1006,9 @@ impl KilnApp {
         let task = kiln_common::task::Task::spawn(ctx, move || {
             if !cwd.is_dir(){return Err(kiln_common::i18n::tr("워크스페이스 폴더를 찾을 수 없습니다.").into());}
             accounts.adopt_external_login(tool);
+            let gui=agent_launch::opens_gui(tool,gui,is_request);
             let prepared=match &request {
-                Some((program,context,prompt))=>Some((agent_launch::prepare(program,context,prompt)?,prompt.clone())),
+                Some((_,context,prompt))=>Some((agent_launch::prepare(tool,context,prompt)?,prompt.clone())),
                 None=>None,
             };
             let result=if gui {
@@ -1220,7 +1237,7 @@ impl KilnApp {
                 ws.sheet = None;
             }
             // Agent tasks keep following their live CLI title.
-            None => page.title = spec.name.clone().filter(|name| !kiln_accounts::Tool::ALL.iter().any(|tool| tool.display_name() == name)),
+            None => page.title = spec.name.clone().filter(|name| !kiln_accounts::Tool::every().any(|tool| tool.display_name() == name)),
         }
         if let Some(view)=agent_gui::AgentPane::from_spec(&spec){self.agent_views.insert(pane,view);}
         self.launch_specs.insert(pane, spec);
@@ -1242,7 +1259,7 @@ impl KilnApp {
         let mut page = Page::new(pid, pane);
         // Agent tasks keep following their live CLI title. SSH aliases remain
         // stable because a remote shell may publish only its working directory.
-        page.title = spec.name.clone().filter(|name| !kiln_accounts::Tool::ALL.iter().any(|tool| tool.display_name() == name));
+        page.title = spec.name.clone().filter(|name| !kiln_accounts::Tool::every().any(|tool| tool.display_name() == name));
         self.launch_specs.insert(pane, spec);
         let ws = self.ws();
         ws.pages.push(page);
@@ -1622,7 +1639,7 @@ impl KilnApp {
                 let gui=self.settings.agent_presentation==agent_gui::Presentation::Gui;
                 let task = kiln_common::task::Task::spawn(ctx, move || {
                     accounts.adopt_external_login(tool);
-                    if gui{return agent_gui::prepare(tool,PathBuf::from(cwd),&accounts,None).map(|s|(s,None)).map_err(|e|e.to_string());}
+                    if agent_launch::opens_gui(tool,gui,false){return agent_gui::prepare(tool,PathBuf::from(cwd),&accounts,None).map(|s|(s,None)).map_err(|e|e.to_string());}
                     agent_runtime::managed(tool, PathBuf::from(cwd), &accounts).map(|s|(s,None)).map_err(|e| e.to_string())
                 });
                 self.preparing_agents.push(PreparingAgent { workspace, split: Some((page, target, dir)), task, request: false });
@@ -1878,19 +1895,17 @@ impl KilnApp {
             Action::SetLanguage(language) => {
                 match kiln_common::i18n::save_language(language) {
                     Ok(()) => {
-                        kiln_common::fonts::install(ctx);
-                        for pane in self.panes.values_mut() {
-                            if let PaneKind::Term { view: Some(view), .. } = &mut pane.kind {
-                                view.invalidate_fonts();
-                            }
-                        }
-                        if let Some(view) = &mut self.quick.view { view.invalidate_fonts(); }
+                        self.reinstall_fonts(ctx);
                         #[cfg(target_os="macos")]
                         { macos::refresh_settings_menu(); updater::refresh_menu(); }
                         ctx.request_repaint();
                     }
                     Err(error) => self.toast(kiln_common::i18n::tr("설정"), kiln_common::trf!("언어 설정을 저장하지 못했습니다: {error}"), ToastKind::Error, None),
                 }
+            }
+            Action::ApplyFonts => {
+                kiln_common::fonts::set_selection(self.settings.font_selection());
+                self.reinstall_fonts(ctx);
             }
             Action::ShowAgentRequest(index) => self.show_agent_request(index),
             Action::CopyAgentRequest(index) => self.copy_agent_request(index,ctx),
@@ -1959,7 +1974,7 @@ impl KilnApp {
                 self.apply(Action::RunInTerminalAt{cwd,command:cmd},ctx);
             }
             Action::LaunchAgent {cwd, program, context, request} => {
-                let tool=match program.as_str() {"claude"=>kiln_accounts::Tool::Claude,"codex"=>kiln_accounts::Tool::Codex,"agy"=>kiln_accounts::Tool::Antigravity,_=>return};
+                let Some(tool)=kiln_accounts::Tool::from_process(&program) else {return};
                 let workspace=self.ws().id;
                 if self.preparing_agents.iter().any(|p|p.request && p.workspace==workspace) {return;}
                 self.prepare_agent(tool,cwd,Some((program,context,request)),self.settings.agent_presentation==agent_gui::Presentation::Gui,ctx);
@@ -2533,6 +2548,8 @@ impl KilnApp {
     pub fn debug_launch_drafts(&self) -> Vec<(PaneId,Option<String>)> { self.terminal_launch_drafts.values().map(|draft|(draft.pane,draft.command.clone())).collect() }
     #[doc(hidden)]
     pub fn debug_pending_launches(&self) -> usize { self.pending_creates.len() }
+    #[doc(hidden)]
+    pub fn debug_cancelled_launches(&self) -> usize { self.cancelled_creates.len() }
     #[doc(hidden)]
     #[doc(hidden)]
     pub fn debug_cli_fixture_update(&mut self,tool:kiln_accounts::Tool,binary:PathBuf) {self.settings.cli_restart_after_update=true;self.cli_updates.fixture_update(tool,binary);}

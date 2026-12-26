@@ -313,6 +313,24 @@ impl AgentPane {
     }
     pub fn mark_shell_attached(&mut self) { self.detached_shell = false; }
     pub fn shell_detached(&self) -> bool { self.detached_shell }
+    /// How to sign in to an agent that refused to open a session without a login.
+    fn sign_in_error(&self, error: &str) -> Option<String> {
+        let Tool::Other(agent) = self.descriptor.tool else { return None; };
+        let (name, login) = (agent.spec().name, agent.spec().login);
+        // Several agents exit without a word when the login or an optional part is missing.
+        if error == super::host::OUTPUT_CLOSED && self.transcript.provider_session_id.is_none() {
+            return Some(kiln_common::trf!("{name}이(가) 대화를 열지 못하고 종료되었습니다. 터미널에서 {login} 명령으로 설치와 로그인 상태를 확인한 뒤 다시 시작하세요."));
+        }
+        error.contains(super::providers::SIGN_IN_REQUIRED).then(|| {
+            kiln_common::trf!("{name}에 로그인해야 합니다. 터미널에서 {login} 명령으로 로그인한 뒤 이 대화를 다시 시작하세요.")
+        })
+    }
+    /// Internal error codes become instructions; other errors stay as reported.
+    pub(super) fn error_text(&self, error: &str) -> String {
+        self.sign_in_error(error)
+            .or_else(|| super::handoff_error(error).map(|text| kiln_common::i18n::tr(text).to_owned()))
+            .unwrap_or_else(|| bounded(error).to_owned())
+    }
     fn quiet_worker_error(&self, error: &str) -> bool {
         self.detached_shell && self.pending.is_none() && self.recovered.is_none()
             && error == "Agent worker is unavailable. Pending submissions are unconfirmed and will not be replayed."
@@ -359,7 +377,7 @@ impl AgentPane {
         // Selecting the owning view cancels a deferred handoff, without touching its process.
         if self.presentation() == target { return true; }
         if target == Presentation::Terminal {
-            self.live_input_allowed() && !self.settings_blocked() && self.pending.is_none()
+            !matches!(self.descriptor.tool, Tool::Other(_)) && self.live_input_allowed() && !self.settings_blocked() && self.pending.is_none()
                 && self.transcript.provider_session_id.is_some()
                 && !self.image_import_pending() && self.validation.is_none()
         } else { self.transcript.provider_session_id.is_some() }
@@ -446,15 +464,7 @@ impl AgentPane {
             ))
     }
     pub fn status(&self) -> &'static str {
-        kiln_common::i18n::tr(match self.lifecycle() {
-            Lifecycle::Starting => "시작하는 중…",
-            Lifecycle::Ready => "준비됨",
-            Lifecycle::Running => "실행 중",
-            Lifecycle::Waiting => "입력 필요",
-            Lifecycle::Disconnected => "연결 끊김",
-            Lifecycle::Failed => "실패",
-            Lifecycle::Stopped => "중지됨",
-        })
+        self.lifecycle().label()
     }
     pub fn request_focus(&mut self) {
         self.focus = true;
@@ -904,11 +914,7 @@ impl AgentPane {
                         if user {
                             ui.label(RichText::new(kiln_common::i18n::tr("나")).color(t.text_dim).strong());
                         } else { ui.horizontal(|ui| {
-                                let icon = match self.descriptor.tool {
-                                    Tool::Claude => kiln_common::icons::Icon::Claude,
-                                    Tool::Codex => kiln_common::icons::Icon::Codex,
-                                    Tool::Antigravity => kiln_common::icons::Icon::Antigravity,
-                                };
+                                let icon = self.descriptor.tool.icon();
                                 let (rect, _) = ui.allocate_exact_size(egui::vec2(18., 18.), egui::Sense::hover());
                                 kiln_common::icons::paint(ui.painter(), rect, icon, super::super::ui::agent_ink(icon, &t));
                             ui.label(RichText::new(self.descriptor.tool.display_name()).color(t.text_dim).strong());
@@ -925,8 +931,8 @@ impl AgentPane {
                 }}
                 let requests=self.transcript.requests.values().take(8).cloned().collect::<Vec<_>>();
                 for request in requests {self.request_ui(ui,&request);}
-                if let Some(error)=self.transcript.errors.last() && !self.quiet_worker_error(error) { let display = super::handoff_error(error).map(kiln_common::i18n::tr).unwrap_or_else(||bounded(error)); ui.add(egui::Label::new(RichText::new(display).color(t.red)).wrap());}
-                if let Some(error)=&self.error && self.transcript.errors.last()!=Some(error) && !self.quiet_worker_error(error) {ui.add(egui::Label::new(RichText::new(bounded(error)).color(t.orange)).wrap());}
+                if let Some(error)=self.transcript.errors.last() && !self.quiet_worker_error(error) { ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(t.red)).wrap());}
+                if let Some(error)=&self.error && self.transcript.errors.last()!=Some(error) && !self.quiet_worker_error(error) {ui.add(egui::Label::new(RichText::new(self.error_text(error)).color(t.orange)).wrap());}
                 if self.detached_shell {
                     ui.add(egui::Label::new(kiln_common::i18n::tr("에이전트가 종료되어 초안을 보존했습니다. TUI에서 원래 셸을 계속 사용할 수 있습니다.")).wrap());
                 } else if matches!(self.lifecycle(),Lifecycle::Failed|Lifecycle::Disconnected|Lifecycle::Stopped) {

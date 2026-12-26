@@ -109,6 +109,14 @@ Open **Settings → Appearance → Language** and choose English, Korean, Japane
 
 Only Kiln's own interface changes. Terminal output, filenames, code, commit messages and agent requests keep their original contents. Installations from earlier versions stay in Korean until you choose a language.
 
+## Fonts {#fonts}
+
+Kiln lists the fonts installed on your computer, including fonts you installed yourself. Choose the interface font in **Settings → Appearance → Interface Font** and the font for terminals, editors and code in **Settings → Terminal → Terminal Font**. Each is set separately, applies immediately and is saved for the next launch.
+
+Type in **Search fonts** to narrow the list; a family also matches its Korean, Japanese or Chinese name. The terminal list shows fixed-width fonts first; clear **Show only fixed-width fonts** to see every family. If you install a font while Kiln is open, choose **Refresh List**. **Default** returns to the bundled Pretendard or JetBrains Mono.
+
+Characters missing from the chosen font, such as Korean, Japanese or Chinese text, are drawn with Kiln's bundled fonts. If a chosen font is later removed, Kiln uses the bundled font. Terminals and their running processes stay open.
+
 ## Custom themes {#custom-themes}
 
 Open **Settings → Appearance → Import theme** and choose a JSON file. Kiln copies a valid file into the **themes** subfolder of its configuration folder and selects it immediately. Your choice is saved for the next launch and is also available in the command palette. Importing never overwrites an existing theme.

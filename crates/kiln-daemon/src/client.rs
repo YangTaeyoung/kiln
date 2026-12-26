@@ -463,13 +463,24 @@ pub fn spawn_detached(cmd: &mut std::process::Command) -> std::io::Result<()> {
     }
 }
 
+/// A PowerShell expression for `text` that uses only ASCII. Windows PowerShell reads standard
+/// input in the console code page, and it also ends a string at a typographic quote.
+#[cfg(any(windows, test))]
+fn ps_text(text: &str) -> String {
+    use base64::Engine;
+    if text.is_ascii() {
+        return format!("'{}'", text.replace('\'', "''"));
+    }
+    let encoded = base64::engine::general_purpose::STANDARD.encode(text);
+    format!("[Text.Encoding]::UTF8.GetString([Convert]::FromBase64String('{encoded}'))")
+}
+
 /// Win32_Process.Create 로 창과 콘솔 없이 프로세스를 만든다. 호출자의 잡 객체에 속하지 않는다.
 #[cfg(windows)]
 fn spawn_via_wmi(cmd: &std::process::Command) -> std::io::Result<()> {
     use std::io::Write;
     use std::os::windows::process::CommandExt;
     let quote = |s: &str| if s.contains([' ', '\t', '"']) { format!("\"{}\"", s.replace('"', "\\\"")) } else { s.to_string() };
-    let ps_text = |s: &str| format!("'{}'", s.replace('\'', "''"));
     let mut line = quote(&cmd.get_program().to_string_lossy());
     for a in cmd.get_args() {
         line.push(' ');
@@ -495,11 +506,14 @@ fn spawn_via_wmi(cmd: &std::process::Command) -> std::io::Result<()> {
         .collect();
     let directory = cmd.get_current_dir().map(|d| d.to_string_lossy().into_owned());
     // ShowWindow 0 hides the window and CreateFlags 8 (DETACHED_PROCESS) gives no console.
+    // Use only language features and type accelerators here. A cmdlet such as New-CimInstance
+    // makes PowerShell search every installed module first, which can take longer than a
+    // client waits for a new terminal. The blank line ends the statement on standard input.
     let script = format!(
-        "$s = New-CimInstance -ClassName Win32_ProcessStartup -ClientOnly -Property @{{ShowWindow=[uint16]0; CreateFlags=[uint32]8; EnvironmentVariables=[string[]]@({})}}; $a = @{{CommandLine={}; ProcessStartupInformation=$s}}; {}$r = Invoke-CimMethod -ClassName Win32_Process -MethodName Create -Arguments $a; exit $r.ReturnValue\n",
+        "try {{ $s = ([wmiclass]'\\\\.\\root\\cimv2:Win32_ProcessStartup').CreateInstance(); $s.ShowWindow = [uint16]0; $s.CreateFlags = [uint32]8; $s.EnvironmentVariables = [string[]]@({}); $r = ([wmiclass]'\\\\.\\root\\cimv2:Win32_Process').Create({}, {}, $s); if ($null -eq $r) {{ exit 1 }}; exit $r.ReturnValue }} catch {{ exit 1 }}\n\n",
         variables.join(","),
         ps_text(&line),
-        directory.map(|d| format!("$a.CurrentDirectory = {}; ", ps_text(&d))).unwrap_or_default(),
+        directory.map_or_else(|| "$null".to_string(), |d| ps_text(&d)),
     );
     // The script reaches PowerShell on standard input, so environment values never appear in
     // a command line or a file.
@@ -540,6 +554,33 @@ mod tests {
         }
         std::thread::sleep(std::time::Duration::from_millis(200));
         assert_eq!(std::fs::read_to_string(&out).unwrap().trim(), "kept-123");
+    }
+
+    #[test]
+    fn powershell_text_is_ascii_and_cannot_end_its_string_early() {
+        assert_eq!(ps_text("it's $x"), "'it''s $x'");
+        let text = ps_text("한글 ’; exit 7 #");
+        assert!(text.is_ascii() && !text.contains("exit"), "{text}");
+    }
+
+    #[cfg(windows)]
+    #[test]
+    fn a_process_created_through_wmi_keeps_unicode_values_and_its_folder() {
+        let dir = tempfile::tempdir().unwrap();
+        let folder = dir.path().join("작업 ’폴더'");
+        std::fs::create_dir(&folder).unwrap();
+        let value = "한글 ’; exit 7 #' 끝";
+        let mut cmd = std::process::Command::new("cmd.exe");
+        // With /u, cmd writes the output of its own commands as UTF-16.
+        cmd.args(["/u", "/c", "echo %KILN_WMI_PROBE%>out.txt"]).env("KILN_WMI_PROBE", value).current_dir(&folder);
+        spawn_via_wmi(&cmd).unwrap();
+        let out = folder.join("out.txt");
+        let expected: Vec<u8> = format!("{value}\r\n").encode_utf16().flat_map(u16::to_le_bytes).collect();
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(10);
+        while std::fs::read(&out).unwrap_or_default() != expected {
+            assert!(std::time::Instant::now() < deadline, "got {:?}", std::fs::read(&out));
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
     }
 
     #[test]

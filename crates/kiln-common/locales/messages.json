@@ -15033,5 +15033,85 @@
     "en": "Switching to GUI after the current work finishes. Select TUI to cancel.",
     "ja": "現在の作業が終わると GUI に切り替えます。TUI で取り消せます。",
     "zh-CN": "当前工作结束后切换到 GUI。选择 TUI 可取消。"
+  },
+  "인터페이스 글꼴": {
+    "en": "Interface Font",
+    "ja": "インターフェイスのフォント",
+    "zh-CN": "界面字体"
+  },
+  "메뉴, 버튼, 목록과 대화에 쓰입니다": {
+    "en": "Used for menus, buttons, lists and conversations",
+    "ja": "メニュー、ボタン、リストと会話に使われます",
+    "zh-CN": "用于菜单、按钮、列表和对话"
+  },
+  "터미널 글꼴": {
+    "en": "Terminal Font",
+    "ja": "ターミナルのフォント",
+    "zh-CN": "终端字体"
+  },
+  "터미널, 에디터와 코드에 쓰입니다": {
+    "en": "Used for terminals, editors and code",
+    "ja": "ターミナル、エディタとコードに使われます",
+    "zh-CN": "用于终端、编辑器和代码"
+  },
+  "기본 ({bundled})": {
+    "en": "Default ({bundled})",
+    "ja": "デフォルト ({bundled})",
+    "zh-CN": "默认 ({bundled})"
+  },
+  "글꼴 검색": {
+    "en": "Search fonts",
+    "ja": "フォントを検索",
+    "zh-CN": "搜索字体"
+  },
+  "고정폭 글꼴만 표시": {
+    "en": "Show only fixed-width fonts",
+    "ja": "等幅フォントのみ表示",
+    "zh-CN": "仅显示等宽字体"
+  },
+  "설치된 글꼴을 찾는 중…": {
+    "en": "Finding installed fonts…",
+    "ja": "インストール済みのフォントを検索中…",
+    "zh-CN": "正在查找已安装的字体…"
+  },
+  "일치하는 글꼴이 없습니다": {
+    "en": "No matching fonts",
+    "ja": "一致するフォントがありません",
+    "zh-CN": "没有匹配的字体"
+  },
+  "글꼴 {}개": {
+    "en": "{} fonts",
+    "ja": "{} 個のフォント",
+    "zh-CN": "{} 个字体"
+  },
+  "목록 새로 고침": {
+    "en": "Refresh List",
+    "ja": "リストを更新",
+    "zh-CN": "刷新列表"
+  },
+  "{name}에 로그인해야 합니다. 터미널에서 {login} 명령으로 로그인한 뒤 이 대화를 다시 시작하세요.": {
+    "en": "{name} needs you to sign in. Run {login} in a terminal, then restart this conversation.",
+    "ja": "{name} へのログインが必要です。ターミナルで {login} を実行してログインし、この会話を再起動してください。",
+    "zh-CN": "需要登录 {name}。请在终端中运行 {login} 登录，然后重新启动此对话。"
+  },
+  "{name}로 새 작업": {
+    "en": "New {name} task",
+    "ja": "{name} の新規タスク",
+    "zh-CN": "新建 {name} 任务"
+  },
+  "다른 에이전트": {
+    "en": "Other agents",
+    "ja": "その他のエージェント",
+    "zh-CN": "其他智能体"
+  },
+  "이 에이전트의 대화는 터미널로 전환할 수 없습니다.": {
+    "en": "This agent's conversation cannot be switched to a terminal.",
+    "ja": "このエージェントの会話はターミナルに切り替えられません。",
+    "zh-CN": "此智能体的对话无法切换到终端。"
+  },
+  "{name}이(가) 대화를 열지 못하고 종료되었습니다. 터미널에서 {login} 명령으로 설치와 로그인 상태를 확인한 뒤 다시 시작하세요.": {
+    "en": "{name} exited before it opened a conversation. Run {login} in a terminal to check its installation and login, then restart.",
+    "ja": "{name} は会話を開く前に終了しました。ターミナルで {login} を実行してインストールとログインの状態を確認し、再起動してください。",
+    "zh-CN": "{name} 在打开对话前已退出。请在终端中运行 {login} 检查安装和登录状态，然后重新启动。"
   }
 }
