@@ -63,8 +63,12 @@ fn modal_frame() -> egui::Frame {
 
 /// 모달을 띄우고 본문 결과를 돌려준다. 바깥 클릭이나 Esc 면 `Cancel`.
 fn modal(ctx: &egui::Context, id: Id, width: f32, body: impl FnOnce(&mut Ui) -> DialogOutcome) -> DialogOutcome {
+    modal_in(ctx, egui::Modal::default_area(id), width, body)
+}
+
+fn modal_in(ctx: &egui::Context, area: egui::Area, width: f32, body: impl FnOnce(&mut Ui) -> DialogOutcome) -> DialogOutcome {
     let mut out = DialogOutcome::Open;
-    let resp = egui::Modal::new(id).frame(modal_frame()).show(ctx, |ui| {
+    let resp = egui::Modal::new(area.layer().id).area(area).frame(modal_frame()).show(ctx, |ui| {
         ui.set_width(width);
         ui.spacing_mut().item_spacing = vec2(8.0, 6.0);
         out = body(ui);
@@ -996,20 +1000,29 @@ pub(crate) struct HistoryReviewDialog {
     pub message: String,
     auto_push: bool,
     ack: bool,
+    /// The content changed since the dialog was last measured.
+    unmeasured: bool,
 }
 impl HistoryReviewDialog {
     pub(crate) fn new(action:crate::history_guard::ReviewAction,task:Task<GitResult<crate::history_guard::HistoryReview>>)->Self {
-        Self{action,task:Some(task),review:None,error:None,message:String::new(),auto_push:false,ack:false}
+        Self{action,task:Some(task),review:None,error:None,message:String::new(),auto_push:false,ack:false,unmeasured:true}
     }
     fn show(&mut self,ctx:&egui::Context,id:Id)->DialogOutcome {
         use crate::history_guard::{ReviewAction,DefaultStatus};
         if let Some(task)=&mut self.task && let Some(result)=task.take() {
             self.task=None;
+            self.unmeasured=true;
             match result {Ok(review)=>{self.message=review.message.clone();self.auto_push=review.pushed&&review.remote.is_some();self.review=Some(review);},Err(error)=>self.error=Some(error.to_string())}
         }
         let t=Theme::current();
         let title_text=match self.action {ReviewAction::Squash=>kiln_common::i18n::tr("커밋 스쿼시 검토"),ReviewAction::Drop=>kiln_common::i18n::tr("커밋 삭제 검토"),ReviewAction::CherryPick=>kiln_common::i18n::tr("체리픽 검토")};
-        modal(ctx,id,(ctx.content_rect().width()-64.0).clamp(240.0,660.0),|ui|{
+        // egui places a dialog by its size in the previous frame. Measure new content in a pass
+        // that is not shown; otherwise the dialog moves for several frames, or keeps the size of
+        // the dialog before it.
+        let measure=std::mem::take(&mut self.unmeasured);
+        if measure {ctx.request_discard("history review content");}
+        let area=egui::Modal::default_area(id).sizing_pass(measure);
+        modal_in(ctx,area,(ctx.content_rect().width()-64.0).clamp(240.0,660.0),|ui|{
             title(ui,title_text,None);
             if self.task.is_some(){ui.spinner();body_text(ui,kiln_common::i18n::tr("현재 브랜치와 원격 이력을 확인하고 있습니다. 아직 이력은 변경하지 않습니다."));return if footer(ui,kiln_common::i18n::tr("검토 중…"),ButtonKind::Primary,false).1 {DialogOutcome::Cancel}else{DialogOutcome::Open};}
             let Some(review)=&self.review else {
@@ -1067,6 +1080,40 @@ mod guarded_review_tests {
     use super::*;
     use crate::history_guard::*;
     use egui_kittest::{Harness,kittest::Queryable};
+    #[test]
+    fn history_review_does_not_move_after_its_result_arrives() {
+        let review=HistoryReview{action:ReviewAction::Drop,branch:"main".into(),old_head:"a".repeat(40),commits:vec![ReviewCommit{sha:"b".repeat(40),subject:"First selected commit".into()}],affected_commits:vec![],message:String::new(),remote:Some(LeaseTarget{remote:"https://example.com/owner/repo.git".into(),branch:"refs/heads/main".into(),expected_oid:"a".repeat(40)}),default_status:DefaultStatus::DefaultBranch{branch:"main".into()},pushed:true};
+        let (arrive,arrived)=std::sync::mpsc::channel::<()>();
+        let mut arrived=Some(arrived);
+        let mut dialog=None;
+        let mut tall=8;
+        let mut h=Harness::builder().with_size([1180.0,560.0]).build_ui(|ui|{
+            if dialog.is_none() {
+                kiln_common::fonts::install(ui.ctx());Theme::current().apply(ui.ctx());
+                let (arrived,review)=(arrived.take().unwrap(),review.clone());
+                dialog=Some(HistoryReviewDialog::new(ReviewAction::Drop,Task::spawn(ui.ctx(),move||{let _=arrived.recv();Ok(review)})));
+                return;
+            }
+            // A taller dialog was open before this one.
+            if tall>0 {tall-=1;modal(ui.ctx(),Id::new("review-test"),420.0,|ui|{ui.allocate_space(vec2(100.0,500.0));DialogOutcome::Open});return;}
+            let _=dialog.as_mut().unwrap().show(ui.ctx(),Id::new("review-test"));
+        });
+        h.run_steps(14);
+        assert!(h.query_by_label("검토 중…").is_some());
+        arrive.send(()).unwrap();
+        let deadline=std::time::Instant::now()+std::time::Duration::from_secs(10);
+        while h.query_by_label("커밋 삭제").is_none() {
+            assert!(std::time::Instant::now()<deadline,"the result did not arrive");
+            h.step();
+            std::thread::sleep(std::time::Duration::from_millis(5));
+        }
+        let place=|h:&Harness<'_>|["커밋 삭제 검토","취소","커밋 삭제"].map(|label|h.get_by_label(label).rect());
+        let first=place(&h);
+        for frame in 1..8 {h.step();assert_eq!(place(&h),first,"moved in frame {frame}");}
+        // The title and the footer are equally far from the edges, so nothing is left empty.
+        let (above,below)=(first[0].top(),560.0-first[2].bottom());
+        assert!((above-below).abs()<2.0,"not centered: {above} above, {below} below");
+    }
     #[test]
     fn history_review_small_viewport_keeps_acknowledgement_and_actions_visible() {
         let review=HistoryReview{action:ReviewAction::Squash,branch:"feature/a-very-long-branch-name-for-a-small-window".into(),old_head:"a".repeat(40),commits:vec![ReviewCommit{sha:"b".repeat(40),subject:"First selected commit".into()},ReviewCommit{sha:"c".repeat(40),subject:"Second selected commit".into()}],affected_commits:vec![],message:"Squashed change".into(),remote:Some(LeaseTarget{remote:"https://secret@example.com/owner/repo.git".into(),branch:"refs/heads/feature/example".into(),expected_oid:"a".repeat(40)}),default_status:DefaultStatus::Merged{branch:"main".into()},pushed:true};

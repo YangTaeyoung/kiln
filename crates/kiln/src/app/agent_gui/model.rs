@@ -238,11 +238,26 @@ pub struct Transcript {
     pub uncertain_deliveries: BTreeSet<String>,
     pub presentation: super::Presentation,
     pub return_requested: bool,
+    /// Whether this generation has opened its conversation.
+    session_open: bool,
+    /// The agent opened a conversation but refused the turn for want of a login, so opening
+    /// another one proves nothing.
+    login_refused_in_turn: bool,
 }
 impl Transcript {
-    /// The agent works again, so the error of an earlier turn is out of date.
+    /// Drops the latest obsolete error and those before it. Only the latest error is shown, so
+    /// an older one must not come back in its place.
+    fn clear_errors(&mut self, obsolete: impl Fn(&str) -> bool) {
+        if let Some(index) = self.errors.iter().rposition(|error| obsolete(error)) {
+            self.errors.drain(..=index);
+        }
+    }
+    /// A running turn produced output, so the error of an earlier turn is out of date. Output
+    /// that arrives late from the failed turn itself finds no turn running.
     fn clear_turn_errors(&mut self) {
-        self.errors.retain(|error| !super::providers::is_turn_error(error));
+        if self.lifecycle == Lifecycle::Running {
+            self.clear_errors(super::providers::is_turn_error);
+        }
     }
     fn invalidate_pending(&mut self) {
         self.lifecycle = Lifecycle::Failed;
@@ -320,6 +335,7 @@ impl Transcript {
             }
             Event::TaskActivity(event) => self.activity.apply(event),
             Event::Generation => {
+                self.session_open = false;
                 self.activity = Default::default();
                 self.controls = NativeControls::default();
             }
@@ -364,8 +380,11 @@ impl Transcript {
             Event::Session(id) => {
                 self.provider_session_id = Some(id.clone());
                 // The agent opened the conversation, so an earlier refusal no longer applies.
-                self.errors.retain(|error| {
-                    !error.contains(super::providers::SIGN_IN_REQUIRED) && error != super::host::OUTPUT_CLOSED
+                self.session_open = true;
+                let login_unproven = self.login_refused_in_turn;
+                self.clear_errors(|error| {
+                    error == super::host::OUTPUT_CLOSED
+                        || (!login_unproven && error.contains(super::providers::SIGN_IN_REQUIRED))
                 });
             }
             Event::Models { choices, selected } => {
@@ -420,7 +439,12 @@ impl Transcript {
                 self.uncertain_deliveries.remove(id);
                 self.commands.insert(id.clone(), state.clone());
             }
-            Event::Error(error) => self.errors.push(error.clone()),
+            Event::Error(error) => {
+                if error.contains(super::providers::SIGN_IN_REQUIRED) {
+                    self.login_refused_in_turn = self.session_open;
+                }
+                self.errors.push(error.clone());
+            }
             Event::RuntimeUnavailable { .. } | Event::EnqueueFailed { .. } => {}
         }
     }
@@ -561,33 +585,63 @@ mod tests {
         t.apply(&e(6,"a",Event::Presentation{current:super::super::Presentation::Gui,return_requested:false}));
         assert_eq!(t.errors,["provider error","KILN_HANDOFF_HISTORY"]);
     }
+    fn applied(t: &mut Transcript, event: Event) {
+        let sequence = t.sequence + 1;
+        t.apply(&e(sequence, "a", event));
+    }
+    fn said(id: &str, role: Role, text: &str) -> Event {
+        Event::Message {
+            message: Message { id: id.into(), role, text: text.into(), attachments: vec![] },
+            append: true,
+        }
+    }
     #[test]
-    fn recovery_clears_only_the_errors_it_makes_obsolete() {
-        use crate::app::agent_gui::{host::OUTPUT_CLOSED, providers::SIGN_IN_REQUIRED};
-        let message = |id: &str, role| Event::Message {
-            message: Message { id: id.into(), role, text: "text".into(), attachments: vec![] },
-            append: false,
-        };
-        let mut t = Transcript::default();
-        let mut sequence = 0;
-        let mut apply = |t: &mut Transcript, event| { sequence += 1; t.apply(&e(sequence, "a", event)); };
-        apply(&mut t, Event::Generation);
-        for error in ["storage failure", OUTPUT_CLOSED, SIGN_IN_REQUIRED] {
-            apply(&mut t, Event::Error(error.into()));
-        }
-        apply(&mut t, Event::Session("native".into()));
-        assert_eq!(t.errors, ["storage failure"]);
+    fn an_answer_of_a_later_turn_clears_the_error_of_a_failed_turn() {
+        use crate::app::agent_gui::providers::SIGN_IN_REQUIRED;
         for error in [SIGN_IN_REQUIRED, "OpenCode: Rate limit reached"] {
-            apply(&mut t, Event::Error(error.into()));
-            // Neither the ready state after the failure nor the next question is a recovery.
-            apply(&mut t, Event::Lifecycle(Lifecycle::Ready));
-            apply(&mut t, message(&format!("question {error}"), Role::User));
-            let blank = Message { id: format!("blank {error}"), role: Role::Assistant, text: "\n".into(), attachments: vec![] };
-            apply(&mut t, Event::Message { message: blank, append: true });
-            assert_eq!(t.errors, ["storage failure", error]);
-            apply(&mut t, message(&format!("answer {error}"), Role::Assistant));
-            assert_eq!(t.errors, ["storage failure"]);
+            let mut t = Transcript::default();
+            for event in [
+                Event::Generation,
+                Event::Session("native".into()),
+                Event::Error("older".into()),
+                Event::Error(error.into()),
+                Event::Lifecycle(Lifecycle::Ready),
+                // Late output of the failed turn is not a recovery, and neither is a question.
+                said("late", Role::Assistant, "late"),
+                Event::Tool(ToolCall::default()),
+                said("question", Role::User, "again"),
+                Event::Lifecycle(Lifecycle::Running),
+                said("answer", Role::Assistant, "\n"),
+            ] {
+                applied(&mut t, event);
+            }
+            assert_eq!(t.errors, ["older", error]);
+            applied(&mut t, said("answer", Role::Assistant, "Hello"));
+            assert!(t.errors.is_empty(), "the older error does not come back: {:?}", t.errors);
+            applied(&mut t, Event::Error("storage failure".into()));
+            applied(&mut t, said("answer", Role::Assistant, " there"));
+            assert_eq!(t.errors, ["storage failure"], "other errors stay");
         }
+    }
+    #[test]
+    fn opening_the_conversation_clears_only_what_it_disproves() {
+        use crate::app::agent_gui::{host::OUTPUT_CLOSED, providers::SIGN_IN_REQUIRED};
+        for error in [OUTPUT_CLOSED, SIGN_IN_REQUIRED] {
+            let mut t = Transcript::default();
+            for event in [Event::Generation, Event::Error(error.into()), Event::Generation, Event::Session("native".into())] {
+                applied(&mut t, event);
+            }
+            assert!(t.errors.is_empty(), "{error}");
+        }
+        // This agent opens a conversation without a login and refuses only the turn.
+        let mut t = Transcript::default();
+        for event in [Event::Generation, Event::Session("native".into()), Event::Error(SIGN_IN_REQUIRED.into()), Event::Generation, Event::Session("native".into())] {
+            applied(&mut t, event);
+        }
+        assert_eq!(t.errors, [SIGN_IN_REQUIRED]);
+        applied(&mut t, Event::Lifecycle(Lifecycle::Running));
+        applied(&mut t, said("answer", Role::Assistant, "Hello"));
+        assert!(t.errors.is_empty());
     }
     #[test]
     fn restoring_a_draft_cannot_submit_a_turn() {
