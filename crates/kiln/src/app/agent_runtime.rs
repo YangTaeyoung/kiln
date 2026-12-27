@@ -77,7 +77,7 @@ fn codex_store_override(spec: &SpawnSpec) -> String {
     };
     format!("cli_auth_credentials_store=\"{mode}\"")
 }
-fn lock_record(path: &Path) -> Result<fs::File> {
+fn lock_record(path: &Path) -> Result<super::file_lock::FileLock> {
     let mut options = fs::OpenOptions::new();
     options.read(true).write(true).create(true);
     #[cfg(unix)]
@@ -86,8 +86,7 @@ fn lock_record(path: &Path) -> Result<fs::File> {
         options.mode(0o600);
     }
     let file = options.open(path.with_extension("lock"))?;
-    file.try_lock()?;
-    Ok(file)
+    Ok(super::file_lock::FileLock::try_new(file)?)
 }
 pub fn read(path: &Path) -> Result<Record> {
     ensure!(
