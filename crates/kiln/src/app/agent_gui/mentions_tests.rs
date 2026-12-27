@@ -18,14 +18,11 @@ fn harness(pane: AgentPane, width: f32) -> Harness<'static, AgentPane> {
     Harness::builder().with_size([width, 760.]).build_ui_state(
         move |ui, pane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
-            Theme::set_current("kiln-dark");
-            Theme::current().apply(ui.ctx());
-            // The caret can ask for a repaint at any moment, and run() waits for idle frames.
-            ui.ctx().global_style_mut(|s| s.visuals.text_cursor.blink = false);
+            crate::app::apply_test_theme(ui.ctx(), "kiln-dark");
             pane.ui(ui);
         },
         pane,

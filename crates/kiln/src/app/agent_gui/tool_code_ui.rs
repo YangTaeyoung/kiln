@@ -593,10 +593,9 @@ mod visual_tests {
                 let mut initialized = false;
                 let mut h = Harness::builder().with_size([width, 700.]).build_ui_state(
                     |ui, (prepared, viewport): &mut (PreparedTool, Option<egui::Rect>)| {
-                        Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                        Theme::current().apply(ui.ctx());
+                        crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                         if !initialized {
-                            kiln_common::fonts::install(ui.ctx());
+                            crate::app::install_test_fonts(ui.ctx());
                             initialized = true;
                             return;
                         }

@@ -460,6 +460,11 @@ fn about_page(ui: &mut egui::Ui, about: &AboutInfo, acts: &mut Vec<Action>) {
     });
 }
 
+/// Held by tests that load custom themes or click in the appearance settings: the theme list is
+/// global, and a change to it moves the controls below it.
+#[cfg(test)]
+static CUSTOM_THEMES_IN_TESTS: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
 #[cfg(test)]
 mod custom_theme_tests {
     use super::*;
@@ -467,6 +472,7 @@ mod custom_theme_tests {
 
     #[test]
     fn custom_palette_tiles_and_import_reload_controls_emit_expected_actions() {
+        let _themes = CUSTOM_THEMES_IN_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         kiln_common::i18n::with_language(kiln_common::i18n::Language::English, || {
             let root = tempfile::tempdir().unwrap();
             struct Restore(std::path::PathBuf);
@@ -519,6 +525,7 @@ mod font_picker_tests {
 
     #[test]
     fn interface_and_terminal_fonts_are_picked_from_searchable_installed_lists() {
+        let _themes = CUSTOM_THEMES_IN_TESTS.lock().unwrap_or_else(|e| e.into_inner());
         let (_dir, families) = bundled_families();
         kiln_common::font_catalog::set_installed_families(families);
         let mut initialized = false;

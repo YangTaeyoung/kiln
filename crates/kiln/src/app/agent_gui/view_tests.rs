@@ -35,7 +35,7 @@ fn codex_gui_can_send_repeated_steers_while_thread_setting_is_unsettled() {
     let mut h = Harness::builder().with_size([700., 200.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -194,7 +194,7 @@ fn final_fix_uncertain_settings_recover_only_after_absence_or_native_acceptance(
             let mut h = Harness::builder().with_size([700., 200.]).build_ui_state(
                 |ui, p: &mut AgentPane| {
                     if !initialized {
-                        kiln_common::fonts::install(ui.ctx());
+                        crate::app::install_test_fonts(ui.ctx());
                         initialized = true;
                         return;
                     }
@@ -384,7 +384,7 @@ fn failed_enqueue_before_publication_recovers_live_submit_and_approval_controls(
         let mut h = Harness::builder().with_size([700., 600.]).build_ui_state(
             |ui, p: &mut AgentPane| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
@@ -546,7 +546,7 @@ fn ambiguous_enqueue_waits_for_publication_or_authoritative_outcome_before_ui_re
                 let mut h = Harness::builder().with_size([700., 600.]).build_ui_state(
                     |ui, p: &mut AgentPane| {
                         if !initialized {
-                            kiln_common::fonts::install(ui.ctx());
+                            crate::app::install_test_fonts(ui.ctx());
                             initialized = true;
                             return;
                         }
@@ -612,7 +612,7 @@ fn gui_conversation_stream_approval_stop_and_attachment_at_520px() {
     let mut h = Harness::builder().with_size([520., 760.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -718,7 +718,7 @@ fn ime_composition_across_frames_and_commit_never_submits() {
     let mut h = Harness::builder().with_size([520., 760.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -827,12 +827,11 @@ fn dark_and_light_controls_fit_narrow_pane_and_keyboard_focus() {
         let mut h = Harness::builder().with_size([520., 600.]).build_ui_state(
             |ui, p: &mut AgentPane| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
-                kiln_common::Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                kiln_common::Theme::current().apply(ui.ctx());
+                crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                 p.ui(ui);
             },
             p,
@@ -970,7 +969,7 @@ fn eight_attachment_chips_and_advertised_choices_leave_send_reachable_at_520px()
     let mut h = Harness::builder().with_size([520., 600.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -1036,7 +1035,7 @@ fn review_i1_backlog_keeps_reused_approval_and_controls_on_applied_generation() 
     let mut h = Harness::builder().with_size([700., 700.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -1077,7 +1076,7 @@ fn review_i3_committed_snapshot_uses_post_edit_composition_range() {
         let mut h = Harness::builder().with_size([520., 760.]).build_ui_state(
             |ui, p: &mut AgentPane| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
@@ -1143,7 +1142,7 @@ fn review_i4_codex_permission_card_projects_actionable_details_without_transport
     let mut h = Harness::builder().with_size([700., 600.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -1225,7 +1224,7 @@ fn review_i2_stopped_local_mailbox_recovers_only_after_complete_live_ready_repla
     let mut h = Harness::builder().with_size([700., 700.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -1270,7 +1269,7 @@ fn review_i4_codex_elicitation_shows_questions_and_server_without_schema_or_ids(
     let mut h = Harness::builder().with_size([700., 600.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -1408,7 +1407,7 @@ fn review_i4_changed_request_never_uses_stale_approval_summary() {
     let mut h = Harness::builder().with_size([700., 500.]).build_ui_state(
         |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -1608,7 +1607,7 @@ fn review_round2_i4_claude_mcp_arguments_are_visible_without_an_adjacent_tool_ca
         let mut h = Harness::builder().with_size([700., 700.]).build_ui_state(
             |ui, p: &mut AgentPane| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
@@ -1681,12 +1680,11 @@ fn final_alignment_cards_actions_and_readable_column_fit_native_themes() {
             let mut h = Harness::builder().with_size([width, 760.]).build_ui_state(
                 |ui, p: &mut AgentPane| {
                     if !initialized {
-                        kiln_common::fonts::install(ui.ctx());
+                        crate::app::install_test_fonts(ui.ctx());
                         initialized = true;
                         return;
                     }
-                    kiln_common::Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                    kiln_common::Theme::current().apply(ui.ctx());
+                    crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                     p.ui(ui);
                 },
                 p,
@@ -1783,12 +1781,11 @@ fn visual_fix1_persistent_segment_selection_is_visible_in_both_native_themes() {
         let mut h = Harness::builder().with_size([320., 160.]).build_ui_state(
             |ui, value: &mut Presentation| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
-                Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                Theme::current().apply(ui.ctx());
+                crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                 value.ui(ui);
             },
             Presentation::Gui,
@@ -1858,12 +1855,11 @@ fn visual_fix1_tool_uses_one_flush_card_boundary_and_native_keyboard_collapse() 
         let mut h = Harness::builder().with_size([520., 420.]).build_ui_state(
             |ui, p: &mut AgentPane| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
-                Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                Theme::current().apply(ui.ctx());
+                crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                 p.tool_ui(ui, &tool);
             },
             p,
@@ -1974,12 +1970,11 @@ fn visual_fix2_full_pane_approval_arguments_are_painted_before_decisions_after_l
                 let mut h = Harness::builder().with_size([width, 880.]).build_ui_state(
                     |ui, p: &mut AgentPane| {
                         if !initialized {
-                            kiln_common::fonts::install(ui.ctx());
+                            crate::app::install_test_fonts(ui.ctx());
                             initialized = true;
                             return;
                         }
-                        Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                        Theme::current().apply(ui.ctx());
+                        crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                         ui.add_space(72.); // Native app toolbar and pane chrome above the complete AgentPane.
                         p.ui(ui);
                     },
@@ -2052,7 +2047,7 @@ fn diagnostic_valid_hangul_preedit_commit_batches_preserve_text_and_never_autose
             let mut p = pane(); p.transcript.lifecycle = Lifecycle::Ready;
             let mut initialized = false;
             let mut h = Harness::builder().with_size([520.,760.]).build_ui_state(|ui, p: &mut AgentPane| {
-                if !initialized { kiln_common::fonts::install(ui.ctx()); initialized = true; return; }
+                if !initialized { crate::app::install_test_fonts(ui.ctx()); initialized = true; return; }
                 p.ui(ui);
             }, p);
             h.run(); h.get_by_label("메시지").click(); h.run();
@@ -2118,12 +2113,11 @@ fn joined_agent_view_tabs_share_one_boundary_and_keep_disabled_transitions_inert
         let mut h = Harness::builder().with_size([320., 100.]).build_ui_state(
             |ui, state: &mut (Presentation, bool)| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
-                Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                Theme::current().apply(ui.ctx());
+                crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                 ui.with_layout(egui::Layout::right_to_left(egui::Align::Min), |ui| {
                     if let Some(target) = state.0.switch_ui(ui, [true, state.1]) {state.0 = target;}
                 });
@@ -2201,7 +2195,7 @@ fn native_suggestion_tab_fills_the_draft_and_never_sends_it() {
     let p = suggestion_pane();
     let mut initialized=false;
     let mut h=Harness::builder().with_size([760.,700.]).build_ui_state(|ui,p:&mut AgentPane| {
-        if !initialized {kiln_common::fonts::install(ui.ctx());initialized=true;return;}
+        if !initialized {crate::app::install_test_fonts(ui.ctx());initialized=true;return;}
         p.ui(ui);
     },p);
     h.run();h.get_by_label("메시지").click();h.run();
@@ -2227,7 +2221,7 @@ fn native_suggestions_leave_existing_drafts_busy_turns_and_ime_untouched() {
 fn escape_dismisses_only_the_current_native_suggestion() {
     let mut initialized=false;
     let mut h=Harness::builder().with_size([520.,700.]).build_ui_state(|ui,p:&mut AgentPane| {
-        if !initialized {kiln_common::fonts::install(ui.ctx());initialized=true;return;}
+        if !initialized {crate::app::install_test_fonts(ui.ctx());initialized=true;return;}
         p.ui(ui);
     },suggestion_pane());
     h.run();h.get_by_label("메시지").click();h.run();
@@ -2254,9 +2248,8 @@ fn native_suggestion_hint_stays_inside_the_composer_in_all_languages_and_themes(
                     p.transcript.controls.status.get_mut("prompt_suggestion").unwrap().fields.insert("text".into(), ControlValue::Text(text.into()));
                     let mut initialized = false;
                     let mut h = Harness::builder().with_size([width, 700.]).build_ui_state(|ui, p: &mut AgentPane| {
-                        if !initialized {kiln_common::fonts::install(ui.ctx());initialized=true;return;}
-                        Theme::set_current(if dark {"kiln-dark"} else {"kiln-light"});
-                        Theme::current().apply(ui.ctx());
+                        if !initialized {crate::app::install_test_fonts(ui.ctx());initialized=true;return;}
+                        crate::app::apply_test_theme(ui.ctx(), if dark {"kiln-dark"} else {"kiln-light"});
                         p.ui(ui);
                     }, p);
                     h.run();

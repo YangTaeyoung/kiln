@@ -40,14 +40,11 @@ fn harness(pane: AgentPane, width: f32, height: f32) -> Harness<'static, AgentPa
         .build_ui_state(
             move |ui, pane| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
-                Theme::set_current("kiln-dark");
-                Theme::current().apply(ui.ctx());
-                // The caret can ask for a repaint at any moment, and run() waits for idle frames.
-                ui.ctx().global_style_mut(|s| s.visuals.text_cursor.blink = false);
+                crate::app::apply_test_theme(ui.ctx(), "kiln-dark");
                 pane.ui(ui);
             },
             pane,
@@ -400,12 +397,11 @@ fn command_ux_completion_popup_is_narrow_and_paints_both_lines_at_the_leading_ed
             let mut h = Harness::builder().with_size([width, 820.]).build_ui_state(
                 move |ui, p: &mut AgentPane| {
                     if !initialized {
-                        kiln_common::fonts::install(ui.ctx());
+                        crate::app::install_test_fonts(ui.ctx());
                         initialized = true;
                         return;
                     }
-                    Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                    Theme::current().apply(ui.ctx());
+                    crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                     p.ui(ui);
                 },
                 p,
