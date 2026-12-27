@@ -16,8 +16,6 @@ const MAX_OUTPUT: usize = 256 * 1024;
 const MAX_CACHE_ENTRIES: usize = 128;
 const MAX_DEPTH: usize = 4;
 const TIMEOUT: Duration = Duration::from_millis(1000);
-/// How long output may stay silent after the program exits before its open pipes are ignored.
-const EXIT_GRACE: Duration = Duration::from_millis(100);
 const NEGATIVE_TTL: Duration = Duration::from_secs(5 * 60);
 const POSITIVE_TTL: Duration = Duration::from_secs(30 * 60);
 const MAX_RECORDS: usize = 256;
@@ -585,6 +583,18 @@ fn drain(
     Some(())
 }
 
+/// True once no process of the help request's own process group is left.
+#[cfg(unix)]
+fn group_is_gone(pid: u32) -> bool {
+    // SAFETY: signal zero only checks whether the group still exists.
+    let missing = unsafe { libc::killpg(pid as libc::pid_t, 0) } == -1;
+    missing && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+#[cfg(not(unix))]
+fn group_is_gone(_: u32) -> bool {
+    false
+}
+
 /// Lower-level runner intentionally permits owned fixture executables. Production
 /// callers must go through `discover`, which enforces the installed-path policy.
 fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
@@ -614,25 +624,24 @@ fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
         return None;
     }
     let child = owned.child.as_mut()?;
+    let pid = child.id();
     let mut stdout = child.stdout.take()?;
     let mut stderr = child.stderr.take()?;
     stdout.prepare().ok()?;
     stderr.prepare().ok()?;
     let (mut out, mut err, mut total) = (Vec::new(), Vec::new(), 0);
     let (mut out_eof, mut err_eof, mut status) = (false, false, None);
-    let mut last_change = Instant::now();
     loop {
         if Instant::now() >= deadline {
             return None;
         }
-        let (before, exited) = (total, status.is_some());
+        // Checked before reading, so that everything the program wrote is read afterwards.
+        let gone = status.is_some() && group_is_gone(pid);
+        let before = total;
         drain(&mut stdout, &mut out, &mut total, &mut out_eof)?;
         drain(&mut stderr, &mut err, &mut total, &mut err_eof)?;
         if status.is_none() {
             status = child.try_wait().ok()?;
-        }
-        if total != before || status.is_some() != exited {
-            last_change = Instant::now();
         }
         if let Some(status) = status {
             if !status.success() && !matches!(status.code(), Some(1 | 2)) {
@@ -641,9 +650,9 @@ fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
             if out_eof && err_eof {
                 break;
             }
-            // Another process can hold a copy of a pipe: a child of the program, or on macOS any
-            // process that Kiln started while the pipe was being created. The help is complete.
-            if total > 0 && last_change.elapsed() >= EXIT_GRACE {
+            // On macOS a process that Kiln started while the pipe was being created can hold a
+            // copy of it. Nothing more can arrive once the program and its children are gone.
+            if gone && total == before {
                 break;
             }
         }
@@ -1235,6 +1244,8 @@ fn main() {
     let mode = exe.file_stem().unwrap().to_str().unwrap();
     let args: Vec<_> = env::args().skip(1).collect();
     if args == ["--first-start"] { return; }
+    if args == ["--hold"] { thread::sleep(Duration::from_secs(3)); return; }
+    if args == ["--late"] { thread::sleep(Duration::from_millis(300)); println!("  --late  Written by the child"); return; }
     if args == ["--child"] {
         fs::write(exe.with_extension("descendant"), process::id().to_string()).unwrap();
         thread::sleep(Duration::from_millis(1250));
@@ -1244,11 +1255,13 @@ fn main() {
     }
     writeln!(OpenOptions::new().create(true).append(true).open(exe.with_extension("calls")).unwrap(), "{}", args.join(" ")).unwrap();
     fs::write(exe.with_extension("invoked"), env::args().next().unwrap()).unwrap();
-    if mode == "timeout" || mode == "orphan" || mode == "openpipe" {
+    #[cfg(unix)]
+    if mode == "outsider" {
+        std::os::unix::process::CommandExt::process_group(Command::new(&exe).arg("--hold"), 0).spawn().unwrap();
+    }
+    if mode == "timeout" || mode == "orphan" {
         Command::new(&exe).arg("--child").spawn().unwrap();
         if mode == "orphan" { return; }
-    }
-    if mode == "timeout" {
         thread::sleep(Duration::from_secs(30));
     }
     if mode == "flood" {
@@ -1280,6 +1293,7 @@ fn main() {
         _ => { fs::write(exe.with_extension("executed"), b"unexpected argv").unwrap(); process::exit(9); }
     };
     if mode == "stderr" || mode == "exit1" || mode == "exit2" { eprint!("{help}"); } else { print!("{help}"); }
+    if mode == "launcher" { Command::new(&exe).arg("--late").spawn().unwrap(); }
     if mode == "exit1" { process::exit(1); }
     if mode == "exit2" { process::exit(2); }
 }
@@ -1690,13 +1704,20 @@ fn main() {
         assert!(cache.lock().unwrap().entries.len() <= MAX_CACHE_ENTRIES);
     }
 
+    /// The holder is in a group of its own, like a process that Kiln started for something else.
+    #[cfg(unix)]
     #[test]
-    fn complete_help_is_accepted_while_another_process_holds_the_pipes() {
-        let cli = Fixture::new("openpipe");
+    fn complete_help_is_accepted_while_an_unrelated_process_holds_the_pipes() {
+        let cli = Fixture::new("outsider");
         let text = run_help(&cli.exe, &[]).expect("help of a program that already exited");
         assert!(text.ends_with("Print help\n"), "{text}");
-        std::thread::sleep(Duration::from_millis(1400));
-        assert!(!cli.exe.with_extension("survived").exists(), "the child is still cleaned up");
+    }
+
+    #[test]
+    fn help_written_by_a_child_after_its_launcher_exits_is_complete() {
+        let cli = Fixture::new("launcher");
+        let text = run_help(&cli.exe, &[]).expect("help of the launcher and its child");
+        assert!(text.contains("--directory") && text.ends_with("Written by the child\n"), "{text}");
     }
 
     #[test]
