@@ -191,16 +191,9 @@ pub(crate) fn grant(
     save(config, &owners)
 }
 
-pub(crate) fn live_lease(path: &Path) -> Result<fs::File> {
+pub(crate) fn live_lease(path: &Path) -> Result<FileLock> {
     let path = path.with_extension("ui-live");
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
-    file.try_lock()
-        .context("This managed agent is already running")?;
-    Ok(file)
+    acquire_lock(&path, "This managed agent is already running")
 }
 
 pub(super) fn write_guard(config: &Path, source: &Source) -> Result<FileLock> {

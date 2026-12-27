@@ -203,7 +203,7 @@ impl Drop for LegacyReturn {
 struct KeyLease {
     path: PathBuf,
     recovery: PathBuf,
-    _lock: fs::File,
+    _lock: crate::app::file_lock::FileLock,
 }
 static LEASES: OnceLock<Mutex<HashMap<PathBuf, Weak<KeyLease>>>> = OnceLock::new();
 impl KeyLease {
@@ -217,7 +217,7 @@ impl KeyLease {
             return Ok(lease);
         }
         let lock = journal::open(&profile.join("kiln-native-return.lock"), false)?;
-        lock.try_lock()
+        let lock = crate::app::file_lock::FileLock::try_new(lock)
             .context("Another Kiln window is preparing native switching")?;
         let recovery = profile.join("kiln-native-return.recovery.json");
         recover_binding(&path, &recovery)?;
