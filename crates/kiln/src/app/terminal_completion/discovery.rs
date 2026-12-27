@@ -16,6 +16,8 @@ const MAX_OUTPUT: usize = 256 * 1024;
 const MAX_CACHE_ENTRIES: usize = 128;
 const MAX_DEPTH: usize = 4;
 const TIMEOUT: Duration = Duration::from_millis(1000);
+/// How long output may stay silent after the program exits before its open pipes are ignored.
+const EXIT_GRACE: Duration = Duration::from_millis(100);
 const NEGATIVE_TTL: Duration = Duration::from_secs(5 * 60);
 const POSITIVE_TTL: Duration = Duration::from_secs(30 * 60);
 const MAX_RECORDS: usize = 256;
@@ -618,20 +620,30 @@ fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
     stderr.prepare().ok()?;
     let (mut out, mut err, mut total) = (Vec::new(), Vec::new(), 0);
     let (mut out_eof, mut err_eof, mut status) = (false, false, None);
+    let mut last_change = Instant::now();
     loop {
         if Instant::now() >= deadline {
             return None;
         }
+        let (before, exited) = (total, status.is_some());
         drain(&mut stdout, &mut out, &mut total, &mut out_eof)?;
         drain(&mut stderr, &mut err, &mut total, &mut err_eof)?;
         if status.is_none() {
             status = child.try_wait().ok()?;
+        }
+        if total != before || status.is_some() != exited {
+            last_change = Instant::now();
         }
         if let Some(status) = status {
             if !status.success() && !matches!(status.code(), Some(1 | 2)) {
                 return None;
             }
             if out_eof && err_eof {
+                break;
+            }
+            // Another process can hold a copy of a pipe: a child of the program, or on macOS any
+            // process that Kiln started while the pipe was being created. The help is complete.
+            if total > 0 && last_change.elapsed() >= EXIT_GRACE {
                 break;
             }
         }
@@ -1222,6 +1234,7 @@ fn main() {
     let exe = env::current_exe().unwrap().canonicalize().unwrap();
     let mode = exe.file_stem().unwrap().to_str().unwrap();
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["--first-start"] { return; }
     if args == ["--child"] {
         fs::write(exe.with_extension("descendant"), process::id().to_string()).unwrap();
         thread::sleep(Duration::from_millis(1250));
@@ -1231,9 +1244,11 @@ fn main() {
     }
     writeln!(OpenOptions::new().create(true).append(true).open(exe.with_extension("calls")).unwrap(), "{}", args.join(" ")).unwrap();
     fs::write(exe.with_extension("invoked"), env::args().next().unwrap()).unwrap();
-    if mode == "timeout" || mode == "orphan" {
+    if mode == "timeout" || mode == "orphan" || mode == "openpipe" {
         Command::new(&exe).arg("--child").spawn().unwrap();
         if mode == "orphan" { return; }
+    }
+    if mode == "timeout" {
         thread::sleep(Duration::from_secs(30));
     }
     if mode == "flood" {
@@ -1300,6 +1315,9 @@ fn main() {
                 .path()
                 .join(format!("{mode}{}", std::env::consts::EXE_SUFFIX));
             fs::copy(binary, &exe).unwrap();
+            // macOS checks a new executable when it first starts. On a busy machine that alone can
+            // take longer than TIMEOUT, so it must not count against the help request.
+            assert!(Command::new(&exe).arg("--first-start").status().unwrap().success());
             Self { _dir: dir, exe }
         }
         fn calls(&self) -> String {
@@ -1670,6 +1688,15 @@ fn main() {
         assert!(discover_cached(&cache, &cli.exe, "unsupported", &[]).is_none());
         assert_eq!(cli.calls().lines().count(), 2);
         assert!(cache.lock().unwrap().entries.len() <= MAX_CACHE_ENTRIES);
+    }
+
+    #[test]
+    fn complete_help_is_accepted_while_another_process_holds_the_pipes() {
+        let cli = Fixture::new("openpipe");
+        let text = run_help(&cli.exe, &[]).expect("help of a program that already exited");
+        assert!(text.ends_with("Print help\n"), "{text}");
+        std::thread::sleep(Duration::from_millis(1400));
+        assert!(!cli.exe.with_extension("survived").exists(), "the child is still cleaned up");
     }
 
     #[test]
