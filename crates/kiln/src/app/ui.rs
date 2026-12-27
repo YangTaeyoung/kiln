@@ -2253,7 +2253,7 @@ mod agent_surface_visual_tests {
         let mut h = egui_kittest::Harness::builder().with_size(vec2(420.0, 600.0)).wgpu().build_ui_state(
             |ui, state: &mut (agent_gui::Presentation, Option<Action>)| {
                 if !initialized { crate::app::install_test_fonts(ui.ctx()); initialized = true; return; }
-                Theme::current().apply(ui.ctx());
+                crate::app::apply_test_theme(ui.ctx(), "kiln-dark");
                 let (_, action) = new_task_popup(ui, &mut state.0, "⌘T");
                 if action.is_some() { state.1 = action; }
             },
@@ -2283,7 +2283,7 @@ mod agent_surface_visual_tests {
             let mut h = Harness::builder().with_size(vec2(320., 640.)).wgpu().build_ui_state(
                 |ui, state: &mut (agent_gui::Presentation, Vec<Action>)| {
                     if !initialized { crate::app::install_test_fonts(ui.ctx()); initialized = true; return; }
-                    Theme::current().apply(ui.ctx());
+                    crate::app::apply_test_theme(ui.ctx(), "kiln-dark");
                     let button = ui.button("split");
                     egui::Popup::menu(&button).show(|ui| split_choices(ui, 1, layout::Dir::Horizontal, &mut state.1, &mut state.0));
                 },

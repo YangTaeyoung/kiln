@@ -651,7 +651,8 @@ fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
                 break;
             }
             // On macOS a process that Kiln started while the pipe was being created can hold a
-            // copy of it. Nothing more can arrive once the program and its children are gone.
+            // copy of it. Once the program's process group is gone, its output is complete, unless
+            // it left the rest to a child that it moved to another group.
             if gone && total == before {
                 break;
             }
