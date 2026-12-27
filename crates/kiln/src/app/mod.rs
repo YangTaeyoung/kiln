@@ -30,6 +30,7 @@ mod workspace_activity;
 mod workspace_dialog;
 mod agent_launch;
 mod agent_handover;
+mod file_lock;
 mod capacity_recovery;
 pub mod agent_runtime;
 pub mod agent_gui;

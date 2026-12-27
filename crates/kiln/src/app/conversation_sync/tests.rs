@@ -5626,3 +5626,41 @@ fn review_r5_pair_connect_resolves_endpoints_without_extension_refresh() {
         assert!(!root.join("kiln-extension-state").exists());assert!(!root.join("skills/inert").exists());
     }
 }
+
+/// A child process forked during a scan holds copies of the open lock files until it runs its
+/// program. The next scan must not mistake them for another Kiln window.
+#[cfg(unix)]
+#[test]
+fn a_process_forked_during_a_scan_does_not_keep_the_scan_locked() {
+    use std::os::{fd::{AsRawFd, RawFd}, unix::process::CommandExt};
+    // Only async-signal-safe calls: the child uses this between fork and exec.
+    fn readable(fd: RawFd) -> bool {
+        let mut poll = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
+        unsafe { libc::poll(&mut poll, 1, 5000) == 1 }
+    }
+    let f = Fixture::new(Tool::Claude);
+    let scope = workspace_scope(&f);
+    let (forked, signal) = std::io::pipe().unwrap();
+    let (gate, release) = std::io::pipe().unwrap();
+    let child = std::cell::RefCell::new(None);
+    let first = scan_scoped(&f.config, &f.pair, &f.gate, &mut Cache::new(), Some(&scope), |_| {
+        if child.borrow().is_some() { return; }
+        let (signal, gate) = (signal.as_raw_fd(), gate.as_raw_fd());
+        let mut command = std::process::Command::new("/usr/bin/true");
+        // The child stays between fork and exec until the test releases it, or for 5 seconds.
+        unsafe {
+            command.pre_exec(move || {
+                libc::write(signal, [1u8].as_ptr().cast(), 1);
+                readable(gate);
+                Ok(())
+            });
+        }
+        *child.borrow_mut() = Some(std::thread::spawn(move || command.status()));
+        assert!(readable(forked.as_raw_fd()), "the child was not forked");
+    });
+    let next = scan_scoped(&f.config, &f.pair, &f.gate, &mut Cache::new(), Some(&scope), |_| {});
+    std::io::Write::write_all(&mut &release, &[1]).unwrap();
+    assert!(child.into_inner().expect("the scan reports its progress").join().unwrap().unwrap().success());
+    first.unwrap();
+    next.unwrap();
+}

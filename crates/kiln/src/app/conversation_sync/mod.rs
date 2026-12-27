@@ -25,6 +25,7 @@ pub fn serve_worker() -> Result<()> {
     worker::serve()
 }
 
+use super::file_lock::FileLock;
 use anyhow::{Context, Result, ensure};
 use kiln_accounts::{AccountManager, Tool};
 use serde::{Deserialize, Serialize};
@@ -775,6 +776,10 @@ fn scan_with_index(
         notify,
     )
 }
+fn acquire_lock(path: &Path, busy: &'static str) -> Result<FileLock> {
+    let file = fs::OpenOptions::new().create(true).truncate(false).write(true).open(path)?;
+    FileLock::try_new(file).context(busy)
+}
 fn scan_with_metadata(
     config: &Path,
     pair: &Pair,
@@ -786,14 +791,7 @@ fn scan_with_metadata(
 ) -> Result<Status> {
     let dir = config.join("conversation-sync");
     private_dir(&dir)?;
-    let lock_path = dir.join("scan.lock");
-    let lock = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(lock_path)?;
-    lock.try_lock()
-        .context("Another Kiln window is synchronizing")?;
+    let _lock = acquire_lock(&dir.join("scan.lock"), "Another Kiln window is synchronizing")?;
     let pair_state = dir.join(format!("{}.json", digest(&serde_json::to_vec(pair)?)));
     let legacy = if scope.is_some() {
         vec![dir.join("workspace-state.json"), pair_state]

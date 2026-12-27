@@ -2,7 +2,7 @@
 use kiln_common::paths::Canonical;
 use super::*;
 use conversation_sync::handover;
-use std::fs::File;
+use super::file_lock::FileLock;
 mod reader;
 
 #[derive(Default)]
@@ -19,7 +19,7 @@ impl Transfers {
     }
 }
 struct WriterLease {
-    _file: File,
+    _file: FileLock,
     pid: Option<u32>,
 }
 fn record_matches(path: &Path, record: &agent_runtime::Record, generation: &str, owners: &handover::Owners) -> bool {
@@ -351,7 +351,7 @@ mod tests {
         agent_runtime::renew(&path).unwrap();
         let renewed = agent_runtime::read(&path).unwrap();
         let lock = std::fs::OpenOptions::new().create(true).truncate(false).write(true).open(config.join("conversation-sync/ownership.lock")).unwrap();
-        lock.try_lock().unwrap();
+        let lock = FileLock::try_new(lock).unwrap();
         assert!(handover::grant(config, "group", 1, &path, &renewed).is_err());
         drop(lock);
         assert!(record_matches(&path, &renewed, "launch", &owners), "failed grant must retain the pending renewal retry path");

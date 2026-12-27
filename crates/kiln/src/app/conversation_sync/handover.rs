@@ -29,29 +29,15 @@ pub(crate) fn pending_matches(owner: &Owner, path: &Path, record: &Record) -> bo
             || !record.confirmed && record.conversation.as_deref() == Some(&owner.canonical_id))
 }
 
-pub(super) fn lock(config: &Path) -> Result<fs::File> {
+pub(super) fn lock(config: &Path) -> Result<FileLock> {
     let dir = config.join("conversation-sync");
     private_dir(&dir)?;
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join("ownership.lock"))?;
-    file.try_lock()
-        .context("Conversation ownership is changing; retrying")?;
-    Ok(file)
+    acquire_lock(&dir.join("ownership.lock"), "Conversation ownership is changing; retrying")
 }
-fn group_lock(config: &Path, group: &str) -> Result<fs::File> {
+fn group_lock(config: &Path, group: &str) -> Result<FileLock> {
     let dir = config.join("conversation-sync/write-locks");
     private_dir(&dir)?;
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(dir.join(digest(group.as_bytes())))?;
-    file.try_lock()
-        .context("Linked conversation is being synchronized; retrying")?;
-    Ok(file)
+    acquire_lock(&dir.join(digest(group.as_bytes())), "Linked conversation is being synchronized; retrying")
 }
 pub(crate) fn links(config: &Path) -> Result<Vec<Link>> {
     let path = config.join("conversation-sync/native-links.json");
@@ -205,19 +191,12 @@ pub(crate) fn grant(
     save(config, &owners)
 }
 
-pub(crate) fn live_lease(path: &Path) -> Result<fs::File> {
+pub(crate) fn live_lease(path: &Path) -> Result<FileLock> {
     let path = path.with_extension("ui-live");
-    let file = fs::OpenOptions::new()
-        .create(true)
-        .truncate(false)
-        .write(true)
-        .open(path)?;
-    file.try_lock()
-        .context("This managed agent is already running")?;
-    Ok(file)
+    acquire_lock(&path, "This managed agent is already running")
 }
 
-pub(super) fn write_guard(config: &Path, source: &Source) -> Result<fs::File> {
+pub(super) fn write_guard(config: &Path, source: &Source) -> Result<FileLock> {
     let links = links(config)?;
     let group = links
         .iter()
