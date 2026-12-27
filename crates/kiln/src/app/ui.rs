@@ -561,7 +561,7 @@ mod tab_tests {
         conn.screens.insert(7,super::conn::Screen::default());
         let mut installed=false;
         let mut h=Harness::builder().with_size([350.0,180.0]).build_ui_state(move|ui,s:&mut(super::conn::Conn,u8)| {
-            if !installed {kiln_common::fonts::install(ui.ctx());installed=true;return;}
+            if !installed {crate::app::install_test_fonts(ui.ctx());installed=true;return;}
             let menu=kiln_common::widgets::icon_button(ui,kiln_common::icons::Icon::More,26.0,false,"패널 작업");
             egui::Popup::menu(&menu).show(|ui| {
                 if super::terminal_recovery_menu_item(ui,&mut s.0,Some(7)) {s.1+=1;}
@@ -585,7 +585,7 @@ mod tab_tests {
         use egui_kittest::Harness;
         let mut installed=false;
         let mut h=Harness::builder().with_size([840.0,140.0]).build_ui(move |ui| {
-            if !installed {kiln_common::fonts::install(ui.ctx()); installed=true; return;}
+            if !installed {crate::app::install_test_fonts(ui.ctx()); installed=true; return;}
             let before=ui.cursor();
             super::paint_running(ui,egui::pos2(24.0,30.0),egui::Color32::from_rgb(126,177,255));
             assert_eq!(ui.cursor(),before,"animation must not allocate or move title layout");
@@ -703,7 +703,7 @@ mod tab_tests {
             for text in ["빌드", "애니 실시간 업데이트 방식 조사와 한글 글꼴 확인 | personal"] {
                 let mut initialized=false;
                 let mut h=Harness::builder().with_size([500.0,100.0]).build_ui_state(move |ui,state: &mut State| {
-                    if !initialized { kiln_common::fonts::install(ui.ctx()); initialized=true; return; }
+                    if !initialized { crate::app::install_test_fonts(ui.ctx()); initialized=true; return; }
                     let label=meaningful_title(&state.title,"codex",None).unwrap();
                     let labels=distinct_tab_titles(&[label.clone()]);
                     let (response,galley,origin)=super::allocate_tab_title(ui,&labels[0],egui::Color32::WHITE,max_width,22.0,24.0);
@@ -2252,8 +2252,8 @@ mod agent_surface_visual_tests {
         let mut initialized = false;
         let mut h = egui_kittest::Harness::builder().with_size(vec2(420.0, 600.0)).wgpu().build_ui_state(
             |ui, state: &mut (agent_gui::Presentation, Option<Action>)| {
-                if !initialized { kiln_common::fonts::install(ui.ctx()); initialized = true; return; }
-                Theme::current().apply(ui.ctx());
+                if !initialized { crate::app::install_test_fonts(ui.ctx()); initialized = true; return; }
+                crate::app::apply_test_theme(ui.ctx(), "kiln-dark");
                 let (_, action) = new_task_popup(ui, &mut state.0, "⌘T");
                 if action.is_some() { state.1 = action; }
             },
@@ -2282,8 +2282,8 @@ mod agent_surface_visual_tests {
             let mut initialized = false;
             let mut h = Harness::builder().with_size(vec2(320., 640.)).wgpu().build_ui_state(
                 |ui, state: &mut (agent_gui::Presentation, Vec<Action>)| {
-                    if !initialized { kiln_common::fonts::install(ui.ctx()); initialized = true; return; }
-                    Theme::current().apply(ui.ctx());
+                    if !initialized { crate::app::install_test_fonts(ui.ctx()); initialized = true; return; }
+                    crate::app::apply_test_theme(ui.ctx(), "kiln-dark");
                     let button = ui.button("split");
                     egui::Popup::menu(&button).show(|ui| split_choices(ui, 1, layout::Dir::Horizontal, &mut state.1, &mut state.0));
                 },
@@ -2310,12 +2310,11 @@ mod agent_surface_visual_tests {
                 let mut h = Harness::builder().with_size([width, 620.]).build_ui_state(
                     |ui, state: &mut (agent_gui::Presentation, Option<Action>)| {
                         if !initialized {
-                            kiln_common::fonts::install(ui.ctx());
+                            crate::app::install_test_fonts(ui.ctx());
                             initialized = true;
                             return;
                         }
-                        Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                        Theme::current().apply(ui.ctx());
+                        crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                         if let (_, Some(action)) = new_task_popup(ui, &mut state.0, "⌘T") {
                             state.1 = Some(action);
                         }
@@ -2420,12 +2419,11 @@ mod agent_surface_visual_tests {
                 let mut h = Harness::builder().with_size([width, 620.]).build_ui_state(
                     |ui, state: &mut ToastInteraction| {
                         if !initialized {
-                            kiln_common::fonts::install(ui.ctx());
+                            crate::app::install_test_fonts(ui.ctx());
                             initialized = true;
                             return;
                         }
-                        Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                        Theme::current().apply(ui.ctx());
+                        crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                         toast_stack(ui.ctx(), |ui| {
                             let clicked = toast_card(ui, &toast, &Theme::current());
                             state.action |= clicked.action;
@@ -2471,7 +2469,7 @@ mod agent_surface_visual_tests {
             let mut initialized = false;
             let mut h = Harness::builder().with_size([width, 620.]).build_ui_state(
                 |ui, opened: &mut bool| {
-                    if !initialized { kiln_common::fonts::install(ui.ctx()); initialized = true; return; }
+                    if !initialized { crate::app::install_test_fonts(ui.ctx()); initialized = true; return; }
                     toast_stack(ui.ctx(), |ui| { *opened |= toast_card(ui, &toast, &Theme::current()).open; });
                 }, false,
             );

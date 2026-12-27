@@ -583,6 +583,18 @@ fn drain(
     Some(())
 }
 
+/// True once no process of the help request's own process group is left.
+#[cfg(unix)]
+fn group_is_gone(pid: u32) -> bool {
+    // SAFETY: signal zero only checks whether the group still exists.
+    let missing = unsafe { libc::killpg(pid as libc::pid_t, 0) } == -1;
+    missing && io::Error::last_os_error().raw_os_error() == Some(libc::ESRCH)
+}
+#[cfg(not(unix))]
+fn group_is_gone(_: u32) -> bool {
+    false
+}
+
 /// Lower-level runner intentionally permits owned fixture executables. Production
 /// callers must go through `discover`, which enforces the installed-path policy.
 fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
@@ -612,6 +624,7 @@ fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
         return None;
     }
     let child = owned.child.as_mut()?;
+    let pid = child.id();
     let mut stdout = child.stdout.take()?;
     let mut stderr = child.stderr.take()?;
     stdout.prepare().ok()?;
@@ -622,6 +635,9 @@ fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
         if Instant::now() >= deadline {
             return None;
         }
+        // Checked before reading, so that everything the program wrote is read afterwards.
+        let gone = status.is_some() && group_is_gone(pid);
+        let before = total;
         drain(&mut stdout, &mut out, &mut total, &mut out_eof)?;
         drain(&mut stderr, &mut err, &mut total, &mut err_eof)?;
         if status.is_none() {
@@ -632,6 +648,12 @@ fn run_help(executable: &Path, subcommands: &[String]) -> Option<String> {
                 return None;
             }
             if out_eof && err_eof {
+                break;
+            }
+            // On macOS a process that Kiln started while the pipe was being created can hold a
+            // copy of it. Once the program's process group is gone, its output is complete, unless
+            // it left the rest to a child that it moved to another group.
+            if gone && total == before {
                 break;
             }
         }
@@ -1222,6 +1244,9 @@ fn main() {
     let exe = env::current_exe().unwrap().canonicalize().unwrap();
     let mode = exe.file_stem().unwrap().to_str().unwrap();
     let args: Vec<_> = env::args().skip(1).collect();
+    if args == ["--first-start"] { return; }
+    if args == ["--hold"] { thread::sleep(Duration::from_secs(3)); return; }
+    if args == ["--late"] { thread::sleep(Duration::from_millis(300)); println!("  --late  Written by the child"); return; }
     if args == ["--child"] {
         fs::write(exe.with_extension("descendant"), process::id().to_string()).unwrap();
         thread::sleep(Duration::from_millis(1250));
@@ -1231,6 +1256,10 @@ fn main() {
     }
     writeln!(OpenOptions::new().create(true).append(true).open(exe.with_extension("calls")).unwrap(), "{}", args.join(" ")).unwrap();
     fs::write(exe.with_extension("invoked"), env::args().next().unwrap()).unwrap();
+    #[cfg(unix)]
+    if mode == "outsider" {
+        std::os::unix::process::CommandExt::process_group(Command::new(&exe).arg("--hold"), 0).spawn().unwrap();
+    }
     if mode == "timeout" || mode == "orphan" {
         Command::new(&exe).arg("--child").spawn().unwrap();
         if mode == "orphan" { return; }
@@ -1265,6 +1294,7 @@ fn main() {
         _ => { fs::write(exe.with_extension("executed"), b"unexpected argv").unwrap(); process::exit(9); }
     };
     if mode == "stderr" || mode == "exit1" || mode == "exit2" { eprint!("{help}"); } else { print!("{help}"); }
+    if mode == "launcher" { Command::new(&exe).arg("--late").spawn().unwrap(); }
     if mode == "exit1" { process::exit(1); }
     if mode == "exit2" { process::exit(2); }
 }
@@ -1300,6 +1330,9 @@ fn main() {
                 .path()
                 .join(format!("{mode}{}", std::env::consts::EXE_SUFFIX));
             fs::copy(binary, &exe).unwrap();
+            // macOS checks a new executable when it first starts. On a busy machine that alone can
+            // take longer than TIMEOUT, so it must not count against the help request.
+            assert!(Command::new(&exe).arg("--first-start").status().unwrap().success());
             Self { _dir: dir, exe }
         }
         fn calls(&self) -> String {
@@ -1670,6 +1703,22 @@ fn main() {
         assert!(discover_cached(&cache, &cli.exe, "unsupported", &[]).is_none());
         assert_eq!(cli.calls().lines().count(), 2);
         assert!(cache.lock().unwrap().entries.len() <= MAX_CACHE_ENTRIES);
+    }
+
+    /// The holder is in a group of its own, like a process that Kiln started for something else.
+    #[cfg(unix)]
+    #[test]
+    fn complete_help_is_accepted_while_an_unrelated_process_holds_the_pipes() {
+        let cli = Fixture::new("outsider");
+        let text = run_help(&cli.exe, &[]).expect("help of a program that already exited");
+        assert!(text.ends_with("Print help\n"), "{text}");
+    }
+
+    #[test]
+    fn help_written_by_a_child_after_its_launcher_exits_is_complete() {
+        let cli = Fixture::new("launcher");
+        let text = run_help(&cli.exe, &[]).expect("help of the launcher and its child");
+        assert!(text.contains("--directory") && text.ends_with("Written by the child\n"), "{text}");
     }
 
     #[test]

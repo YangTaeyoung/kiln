@@ -60,12 +60,11 @@ fn harness(p: AgentPane, width: f32, dark: bool) -> Harness<'static, AgentPane> 
     Harness::builder().with_size([width, 820.]).build_ui_state(
         move |ui, p| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
-            Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-            Theme::current().apply(ui.ctx());
+            crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
             p.ui(ui);
         },
         p,
@@ -246,7 +245,7 @@ fn task6_launch_form_creates_typed_new_conversation_without_replay() {
         let mut h = Harness::builder().with_size([320., 1200.]).build_ui_state(
             move |ui, p: &mut AgentPane| {
                 if !initialized {
-                    kiln_common::fonts::install(ui.ctx());
+                    crate::app::install_test_fonts(ui.ctx());
                     initialized = true;
                     return;
                 }
@@ -355,12 +354,11 @@ fn task6_locales_relabel_existing_tool_headers_and_approval_without_mutating_his
                 let mut h = Harness::builder().with_size([width, 480.]).build_ui_state(
                     move |ui, p: &mut AgentPane| {
                         if !initialized {
-                            kiln_common::fonts::install(ui.ctx());
+                            crate::app::install_test_fonts(ui.ctx());
                             initialized = true;
                             return;
                         }
-                        Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-                        Theme::current().apply(ui.ctx());
+                        crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                         if let Entry::Tool(tool) = &p.transcript.entries[0] {
                             p.tool_ui(ui, tool);
                         }
@@ -490,7 +488,7 @@ fn task6_goal_queue_and_current_turn_forms_require_explicit_action() {
     let mut h = Harness::builder().with_size([900., 1000.]).build_ui_state(
         move |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -634,7 +632,7 @@ fn task6_permission_selection_preserves_scope_and_cannot_reuse_changed_request()
     let mut h = Harness::builder().with_size([320., 800.]).build_ui_state(
         move |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
@@ -823,12 +821,11 @@ fn fix1_form(p: AgentPane, launch: bool, width: f32, dark: bool) -> Harness<'sta
     Harness::builder().with_size([width, 1400.]).build_ui_state(
         move |ui, p: &mut AgentPane| {
             if !initialized {
-                kiln_common::fonts::install(ui.ctx());
+                crate::app::install_test_fonts(ui.ctx());
                 initialized = true;
                 return;
             }
-            Theme::set_current(if dark { "kiln-dark" } else { "kiln-light" });
-            Theme::current().apply(ui.ctx());
+            crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
             if launch {
                 p.launch_ui(ui);
             } else {
@@ -1625,7 +1622,7 @@ fn described_choices_all_providers_keep_wire_values_and_show_explanations() {
             if tool == Tool::Antigravity { option.category = Some("mode".into()); option.label = "Session Mode".into(); }
             let mut initialized = false;
             let mut h = Harness::builder().with_size([width, 480.]).build_ui_state(move |ui, p: &mut AgentPane| {
-                if !initialized { kiln_common::fonts::install(ui.ctx()); initialized = true; return; }
+                if !initialized { crate::app::install_test_fonts(ui.ctx()); initialized = true; return; }
                 p.control_widget(ui, &option, false);
             }, p);
             h.run();

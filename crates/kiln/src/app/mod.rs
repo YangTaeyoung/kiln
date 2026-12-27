@@ -383,6 +383,23 @@ fn restored_inspector(last:Option<&str>,sheet:Option<&str>)->tools::ToolKind {
     }).unwrap_or(tools::ToolKind::Explorer)
 }
 
+/// Installs the fonts of a test UI, with a steady caret: a blinking one requests repaints, and
+/// `Harness::run` waits until there are none.
+#[cfg(test)]
+pub(crate) fn install_test_fonts(ctx: &egui::Context) {
+    kiln_common::fonts::install(ctx);
+    ctx.all_styles_mut(|s| s.visuals.text_cursor.blink = false);
+}
+
+/// Applies a theme to a test UI. Reading the global theme back would race with tests that change
+/// it, and each change requests a repaint.
+#[cfg(test)]
+pub(crate) fn apply_test_theme(ctx: &egui::Context, name: &str) {
+    Theme::set_current(name);
+    Theme::by_name(name).apply(ctx);
+    ctx.global_style_mut(|s| s.visuals.text_cursor.blink = false);
+}
+
 #[cfg(test)]
 mod inspector_state_tests {
     use super::*;

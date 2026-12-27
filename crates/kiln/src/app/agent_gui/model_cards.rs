@@ -330,16 +330,11 @@ mod tests {
                             .build_ui_state(
                                 move |ui, output: &mut Option<ControlValue>| {
                                     if !initialized {
-                                        kiln_common::fonts::install(ui.ctx());
+                                        crate::app::install_test_fonts(ui.ctx());
                                         initialized = true;
                                         return;
                                     }
-                                    Theme::set_current(if dark {
-                                        "kiln-dark"
-                                    } else {
-                                        "kiln-light"
-                                    });
-                                    Theme::current().apply(ui.ctx());
+                                    crate::app::apply_test_theme(ui.ctx(), if dark { "kiln-dark" } else { "kiln-light" });
                                     ui.heading(tr("모델 비교"));
                                     if let Some(value) = catalog(
                                         ui,
