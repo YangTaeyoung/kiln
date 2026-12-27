@@ -46,13 +46,13 @@ fn fingerprint(tool: &ToolCall) -> u64 {
 }
 impl PreparedTool {
     pub(super) fn reuse_or_new(previous: Option<&Self>, tool: &ToolCall, provider: Tool) -> Self {
-        let fingerprint = fingerprint(tool);
-        if let Some(previous) =
-            previous.filter(|p| p.fingerprint == fingerprint && p.theme == Theme::current())
-        {
-            return previous.clone();
-        }
-        Self::new(tool, provider)
+        previous
+            .and_then(|p| p.reuse(tool, Theme::current()))
+            .unwrap_or_else(|| Self::new(tool, provider))
+    }
+    /// The prepared content, if neither the tool call nor the theme changed.
+    fn reuse(&self, tool: &ToolCall, theme: Theme) -> Option<Self> {
+        (self.fingerprint == fingerprint(tool) && self.theme == theme).then(|| self.clone())
     }
     pub(super) fn new(tool: &ToolCall, provider: Tool) -> Self {
         let mut result = Self {
@@ -477,30 +477,28 @@ mod tests {
 
     #[test]
     fn tool_code_cache_tracks_content_and_full_palette() {
-        let original = Theme::current();
-        Theme::set_current("kiln-dark");
+        // Compares explicit themes: tests that run in parallel change the current one.
         let mut tool = ToolCall {
             name: "Write".into(),
             input: json!({"file_path":"file.rs", "content":"fn main() { let n = 42; }"}),
             ..Default::default()
         };
         let first = PreparedTool::new(&tool, Tool::Claude);
-        let same = PreparedTool::reuse_or_new(Some(&first), &tool, Tool::Claude);
+        let same = first.reuse(&tool, first.theme).unwrap();
         assert!(Arc::ptr_eq(&first.blocks[0], &same.blocks[0]));
-        Theme::set_current("kiln-light");
-        let light = PreparedTool::reuse_or_new(Some(&first), &tool, Tool::Claude);
-        assert!(!Arc::ptr_eq(&first.blocks[0], &light.blocks[0]));
-        assert_eq!(light.theme, Theme::KILN_LIGHT);
+        // One changed color is enough; the name and the rest of the palette are the same.
+        let recolored = Theme { accent: Color32::from_rgb(1, 2, 3), ..first.theme };
+        assert!(first.reuse(&tool, recolored).is_none());
         tool.output = "new output".into();
-        let changed = PreparedTool::reuse_or_new(Some(&light), &tool, Tool::Claude);
-        assert!(!Arc::ptr_eq(&light.blocks[0], &changed.blocks[0]));
+        assert!(first.reuse(&tool, first.theme).is_none());
+        let changed = PreparedTool::reuse_or_new(Some(&first), &tool, Tool::Claude);
+        assert!(!Arc::ptr_eq(&first.blocks[0], &changed.blocks[0]));
         assert!(
             changed
                 .blocks
                 .iter()
                 .any(|b| b.text.as_ref() == "new output")
         );
-        Theme::set_current(original.name);
     }
 
     #[test]
