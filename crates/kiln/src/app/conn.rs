@@ -540,6 +540,11 @@ impl Conn {
         self.grid.map(|(grid, _)| grid)
     }
 
+    /// 세션의 열·행. 붙어 있으면 마지막으로 보낸 값, 떨어져 있으면 마지막 화면의 값이다.
+    pub(super) fn known_size(&self, sid: SessionId) -> Option<(u16, u16)> {
+        self.attached.get(&sid).copied().or_else(|| self.screens.get(&sid).map(|screen| (screen.cols, screen.rows)))
+    }
+
     /// 크기를 바꾸지 않고 화면을 계속 받는다(검사 화면처럼 터미널 캔버스 없이 표시할 때).
     pub fn keep_attached(&mut self, sid: SessionId) {
         if self.attached.contains_key(&sid) {
